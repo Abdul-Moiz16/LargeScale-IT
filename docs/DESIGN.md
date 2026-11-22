@@ -1,7 +1,7 @@
 # Food Delivery: Process and Domain Design
 
 Lab 1 deliverable: business process (≥ 3 roles), swim-lane flowchart, DDD business entities.
-It also fixes the API surface for Lab 2 so the implementation can follow directly from it.
+It also fixes the API surface for Lab 2 and the S3 storage layout (Live Coding 3), so the implementation can follow directly from it.
 
 ## 1. Process in one paragraph
 
@@ -17,11 +17,13 @@ Roles come from GitLab subgroups (SSO), never from a table in our database.
 
 | Role | GitLab subgroup | Spring authority | Responsibilities |
 |---|---|---|---|
-| Customer | `<group>/customer` | `ROLE_<group>/customer` | Browse, place order, cancel (before acceptance), track own orders, confirm receipt |
+| Customer | `<group>/customer` | `ROLE_<group>/customer` | Browse, place order, cancel (before acceptance), track own orders |
 | Restaurant | `<group>/restaurant` | `ROLE_<group>/restaurant` | Register restaurant, manage menu, open/close, accept/reject, mark ready |
 | Courier | `<group>/courier` | `ROLE_<group>/courier` | See claimable orders, claim one, pick up, deliver |
 
-`<group>` is the full path of our project group under `largescaleit-2026/projects`, to be filled in once it exists.
+`<group>` is the full path of a GitLab group we create just to hold the three role subgroups (Live Coding 2 pattern). It is separate from the code repository `largescaleit-2026/students/group-13`; fill in the path once the group exists.
+
+**Ownership, not membership:** the role mapping reads GitLab's `https://gitlab.org/claims/groups/owner` claim, which lists only the groups a user **owns**. Someone gets a role only if they are an *Owner* of that subgroup; Developer or Maintainer membership is not enough. When testing, make each teammate Owner of the role subgroup they are testing.
 
 **Ownership** (on top of roles): users are identified by `issuer#sub`.
 - A customer only sees and acts on orders where `customerId` = their id.
@@ -40,7 +42,7 @@ flowchart LR
         C4 -- yes --> C5[Cancel order<br/><i>Order: CANCELLED</i>]
         C5 --> CEnd1([End])
         C9[Receive food] --> CEnd2([End])
-        C8[Notified: rejected] --> CEnd3([End])
+        C8[Sees status REJECTED<br/>when tracking order] --> CEnd3([End])
     end
 
     subgraph R[Restaurant]
@@ -73,6 +75,7 @@ flowchart LR
 
 Decision points: restaurant accepts/rejects; customer cancels or not; courier waits until the order is ready.
 Claiming and preparing run in parallel, so the courier can travel to the restaurant while the food is being made.
+There are no push notifications: every participant learns about a status change by reading the order (step 8 for the customer, steps 10 and 14 for restaurant and courier).
 
 ## 4. Order status lifecycle
 
@@ -214,7 +217,7 @@ One endpoint per process step, not generic CRUD. Ownership checks happen in addi
 | 1 | Register restaurant | `POST /restaurants` | restaurant | caller becomes `ownerId` | — |
 | 2 | Open / close restaurant | `POST /restaurants/{id}/open` · `/close` | restaurant | owner | — |
 | 3 | Add menu item | `POST /restaurants/{id}/menu` | restaurant | owner | — |
-| 4 | Change price / availability | `PUT /menu-items/{id}` | restaurant | owner of its restaurant | — |
+| 4 | Change price / availability | `PUT /restaurants/{id}/menu/{itemId}` | restaurant | owner | — |
 | 5 | Browse open restaurants | `GET /restaurants?open=true` | customer | — | — |
 | 6 | View menu | `GET /restaurants/{id}/menu` | customer | only available items | — |
 | 7 | Place order | `POST /orders` | customer | restaurant open, items available & belong to it | PLACED |
@@ -229,7 +232,18 @@ One endpoint per process step, not generic CRUD. Ownership checks happen in addi
 | 16 | Pick up | `POST /orders/{id}/pickup` | courier | assigned courier, status READY_FOR_PICKUP | PICKED_UP |
 | 17 | Deliver | `POST /orders/{id}/deliver` | courier | assigned courier, status PICKED_UP | DELIVERED |
 
-Error mapping: not logged in → redirect to login; wrong role → 403; not the owner → 403 (or 404 to avoid revealing existence); illegal transition / already claimed → 409; invalid input → 400.
+Error mapping:
+
+| Situation | Response |
+|---|---|
+| Not logged in | Redirect to GitLab login |
+| Logged in, wrong role | 403 Forbidden |
+| Right role, but not the owner / assigned courier | **404 Not Found**: the same answer as "does not exist", so ids of other people's orders and restaurants can't be probed |
+| Entity does not exist | 404 Not Found (never a generic 500) |
+| Illegal status transition, order already claimed, concurrent change | 409 Conflict |
+| Invalid input (missing fields, quantity < 1, price ≤ 0, unknown or unavailable menu item) | 400 Bad Request |
+
+Menu items live under their restaurant in the URL (`/restaurants/{id}/menu/{itemId}`), which mirrors their storage prefix (§9) and makes the owner check a single lookup of `{id}`.
 
 ## 7. Data minimisation (`@JsonView`)
 
@@ -248,17 +262,61 @@ Each role sees only what its steps need.
 For couriers, the claimable list also needs the restaurant's pickup address; it is returned alongside each order from `Restaurant` (name + address only, never `ownerId`).
 Internal user ids (`customerId`, `ownerId`, `courierId`) are never exposed: they are only used for ownership checks.
 
+**One endpoint per role.** `@JsonView` is fixed per controller method, so a view cannot vary with the caller's role. That is why every role reads orders through its own endpoint (step 8 customer, step 10 restaurant, step 14 courier). Don't merge them into one shared `GET /orders/{id}` later, or the per-role views stop working.
+
+Views apply to the REST API only. The stored JSON (§9) is written with a plain `ObjectMapper` and keeps every field, including the internal ids.
+
 ## 8. Scalability notes (for the report and exam)
 
 - **Stateless controllers**: no session data in the app beyond the login session; any copy can serve any request.
   (Login sessions themselves are app state: with N copies we need sticky sessions or a shared session store. To decide in the deployment phase.)
 - **Writes that need synchronisation**: the only contended write is two couriers claiming the same order.
-  The repository does a conditional update ("set courierId if it is still null"), returned as 409 to the loser.
-  Status transitions use the same compare-and-set on `status`, so double clicks / concurrent accept+cancel are safe.
-- **Reads dominate**: browsing restaurants and menus is read-heavy and can be cached or served from read replicas; orders are write-heavy but partition naturally by restaurant.
+  The repository reads the order with its ETag and writes it back with an S3 conditional write (`If-Match: <etag>`), as described in §9. If someone else changed the order in between, S3 rejects the write and the loser gets 409.
+  Every status transition uses the same mechanism, so double clicks and concurrent accept + cancel are safe.
+- **Per-object consistency, eventual consistency across objects** (Week 4, ACID vs. BASE): one order is always updated atomically, but an order and its index markers (§9) are separate objects and can briefly disagree. We accept that and design readers to tolerate it.
+- **Reads dominate**: browsing restaurants and menus is read-heavy and easy to cache; the store itself replicates objects. Orders are write-heavy but partition naturally by restaurant (`index/restaurant-active/<rid>/`).
 - **Snapshotting prices** into `OrderLine` means orders never need to join back to the current menu.
 
-## 9. Code layout (onion architecture)
+## 9. Persistence: S3 object storage
+
+Following Live Coding 3: each repository interface gets an in-memory and an S3 implementation, selected with `@ConditionalOnProperty`. The S3 repositories share one bucket and write each other's index keys, so they are **coupled**. Following LC3's design note, they read one common switch, `repositories.type: s3 | inmemory` (default `inmemory`), not one switch each. Bucket, credentials and endpoint come from environment variables (`${S3_BUCKET}`, `${S3_ACCESS_KEY}`, `${S3_SECRET_KEY}`, `${S3_ENDPOINT}`) and are never committed.
+
+### Serialization
+- One JSON object per aggregate instance (Jackson `ObjectMapper`). Value objects (`OrderLine`, `Address`) are embedded, never stored separately.
+- Money as `long` cents, timestamps as ISO-8601 strings, enums by name.
+- The stored JSON keeps every field. `@JsonView` only filters the REST output (§7).
+
+### Key layout
+Everything is under a configurable root prefix (e.g. `food/`), so the bucket can be shared.
+
+| Key | Content | Written by | Serves |
+|---|---|---|---|
+| `restaurants/<rid>` | Restaurant JSON | step 1, 2 | owner checks, pickup address |
+| `menu-items/<rid>/<itemId>` | MenuItem JSON | step 3, 4 | step 6: list prefix `menu-items/<rid>/` |
+| `orders/<oid>` | Order JSON (**source of truth**) | steps 7, 9, 11–13, 15–17 | everything about one order |
+| `index/open-restaurants/<rid>` | empty marker | open/close (step 2) | step 5 |
+| `index/customer-orders/<h>/<oid>` | empty marker | place order (step 7) | step 8 "mine" |
+| `index/restaurant-active/<rid>/<oid>` | empty marker | added on place, removed on cancel / reject / pickup | step 10 |
+| `index/claimable/<oid>` | empty marker | added on accept, removed on claim | step 14 |
+
+`<h>` = SHA-256 hex of the user's `issuer#sub`. The raw id contains `https://…#`, which is unsafe in a key and would expose the identity in the key name.
+
+**Why index markers?** S3 can't search by field: it can only list keys under a prefix. Without indexes, "my orders" or "claimable orders" means listing every order and GETting each one, which grows with the whole system's history. With a marker per query, each listing touches only the orders that are relevant. Lists then GET the orders they show (list + N GETs). Active-order and claimable sets stay small, because markers are removed as soon as an order leaves that state.
+
+### Write rules (tolerating eventual consistency)
+1. **The order object is the truth; markers are hints.** A reader always GETs the order and re-checks status and ownership before showing or acting on it.
+2. **Add markers *before* writing the order, remove them *after*.** The index is then always a superset of the truth: a crash can leave a stale marker, which readers skip (and may delete), but never an order missing from its list.
+3. **Conditional writes** on every order update: `PutObject` with `ifMatch(etag)` from the preceding `GetObject`. Create uses `ifNoneMatch("*")`. A rejected write (HTTP 412 Precondition Failed or 409) maps to **409 Conflict** for the client.
+4. **No swallowed exceptions.** Unlike the LC3 demo, a missing key returns 404 (`NoSuchKey` → not found), every other S3 error is logged, and only "bucket already exists" is ignored at startup.
+
+**To verify early:** conditional writes (`If-Match` / `If-None-Match` on PUT) must work on the S3 service we use (MinIO play, later the course's cloud). The claim step depends on them. If they aren't supported, that becomes a documented limitation in the report.
+
+### Known trade-offs (report material)
+- Lists cost 1 + N requests. That's fine for menus and active orders (tens of items) but would not scale to "all orders ever"; we never expose such a list.
+- `index/customer-orders/<h>/` grows forever per customer. At scale it would be partitioned by time (Week 4), e.g. `index/customer-orders/<h>/<yyyy-mm>/<oid>`.
+- Stale markers cost an extra GET until they are cleaned up. A periodic cleanup job is possible but out of scope.
+
+## 10. Code layout (onion architecture)
 
 ```
 src/main/java/lsit/
@@ -270,13 +328,14 @@ src/main/java/lsit/
 │   └── Views.java                   // @JsonView marker interfaces: Customer, Restaurant, Courier
 ├── Repositories/
 │   ├── IOrderRepository.java, IRestaurantRepository.java, IMenuItemRepository.java   // core interfaces
-│   └── InMemory*Repository.java     // infrastructure; later replaced by DB-backed versions
+│   ├── InMemory*Repository.java     // infrastructure; default (repositories.type missing or inmemory)
+│   └── S3*Repository.java           // infrastructure; repositories.type = s3 (§9)
 └── Controllers/
     ├── RestaurantController.java    // steps 1–6, 10
     └── OrderController.java         // steps 7–9, 11–17
 ```
 
-## 10. Decision log
+## 11. Decision log
 
 | Date | Decision | Why |
 |---|---|---|
@@ -287,3 +346,10 @@ src/main/java/lsit/
 | 2026-11-22 | Users identified by `issuer#sub` only; no user table | Emails change; roles come from GitLab |
 | 2026-11-22 | Cancel allowed only in `PLACED` | Once the restaurant accepted, food is being made |
 | 2026-11-22 | Payment, ratings, fees out of scope | Keep the process at "moderate complexity" |
+| 2026-11-22 | Not the owner → 404, not 403 | Doesn't reveal that someone else's order or restaurant exists |
+| 2026-11-22 | Menu items addressed as `/restaurants/{id}/menu/{itemId}` | URL mirrors the storage prefix; owner check is one restaurant lookup |
+| 2026-11-22 | Persistence in S3, one JSON object per aggregate | Course approach (LC3); stateless app, any number of copies share the bucket |
+| 2026-11-22 | Empty index-marker objects for each list query | S3 can only list by prefix; avoids scanning all orders |
+| 2026-11-22 | Markers added before / removed after the order write | Stale markers are harmless (readers re-check); missing ones would hide orders |
+| 2026-11-22 | Conditional writes (`If-Match`) for every order update | Prevents double claims and lost updates without locks or a database |
+| 2026-11-22 | One `repositories.type` switch for all repositories | S3 repositories share a bucket and indexes; per-repo switches could mix storage types inconsistently |
