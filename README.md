@@ -2,6 +2,9 @@
 
 Group project for *Large Scale IT and Cloud Computing* (BCS3239), Maastricht University 2026–27.
 
+## Design
+Process, roles, flowchart, entities and API plan: [docs/DESIGN.md](docs/DESIGN.md)
+
 ## Requirements
 - Java 25
 - Maven
