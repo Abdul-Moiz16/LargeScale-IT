@@ -10,9 +10,9 @@ import lsit.Models.Restaurant;
  * generates ids and only allow chnages the business process permits. 
  */
 
-public interface IRestaurantRepository {
+public interface IRestaurantRepo {
     Restaurant create(Restaurant r);            // stores new restaurant
     Restaurant getById(UUID id);                // retrieves restaurant by id
     List<Restaurant> getAll();                  // retrieves all restaurants
-    Restaurant setOpen(UUID id, boolean open);  // sets restaurant's open status
+    Restaurant setOpen(UUID id, boolean open);  // sets restaurant open status
 }
