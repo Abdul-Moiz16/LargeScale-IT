@@ -117,6 +117,8 @@ Aggregates reference each other **by id only**, never by object reference, which
 | `rejectionReason` | `String` | Only when `REJECTED` |
 | `placedAt`, `acceptedAt`, `readyAt`, `pickedUpAt`, `deliveredAt` | `Instant` | Set by the transition that reaches that state |
 
+Behaviour lives in the model: `Order.place(customerId, restaurantId, lines, deliveryAddress)` builds a new order (status `PLACED`, total computed from the lines, `placedAt` set), and each transition is one method: `accept()`, `reject(reason)`, `cancel()`, `markReady()`, `claim(courierId)`, `pickUp()`, `deliver()`. Each checks the current status first and throws `ConflictException` if the move is not allowed. `claimable()` says whether a courier may still claim the order.
+
 Invariants (enforced in the model/repository, not in controllers):
 - Status changes only along the lifecycle.
 - `customerId`, `restaurantId`, `lines`, `totalCents` never change after creation.
@@ -266,13 +268,16 @@ Internal user ids (`customerId`, `ownerId`, `courierId`) are never exposed: they
 
 Views apply to the REST API only. The stored JSON (§9) is written with a plain `ObjectMapper` and keeps every field, including the internal ids.
 
+**Implementation** (`Models/Views.java`): four marker interfaces, `Everyone`, and `Customer`, `RestaurantOwner`, `Courier`, which each extend `Everyone`. A field marked `Everyone` is visible in every role's view; a field with no `@JsonView` at all (the internal ids) is never sent. Every controller method that returns a model must carry a `@JsonView`, because a method without one sends **all** fields.
+
 ## 8. Scalability notes (for the report and exam)
 
 - **Stateless controllers**: no session data in the app beyond the login session; any copy can serve any request.
   (Login sessions themselves are app state: with N copies we need sticky sessions or a shared session store. To decide in the deployment phase.)
 - **Writes that need synchronisation**: the only contended write is two couriers claiming the same order.
-  The repository reads the order with its ETag and writes it back with an S3 conditional write (`If-Match: <etag>`), as described in §9. If someone else changed the order in between, S3 rejects the write and the loser gets 409.
-  Every status transition uses the same mechanism, so double clicks and concurrent accept + cancel are safe.
+  Every change to an order goes through one repository method, `update(id, change)`: the controller passes the change (e.g. `o -> o.claim(courierId)`) instead of modifying the order itself, and the repository applies it atomically.
+  In memory this is `ConcurrentHashMap.computeIfPresent`, which runs the change while holding that one order. In S3 the repository reads the order with its ETag, applies the change and writes it back with `If-Match: <etag>` (§9). Either way the second courier's `claim()` sees a courier is already set, throws `ConflictException`, and gets 409.
+  Every status transition uses the same mechanism, so double clicks and concurrent accept + cancel are safe. Because the contract is the same for both stores, the controller does not change when we move to S3.
 - **Per-object consistency, eventual consistency across objects** (Week 4, ACID vs. BASE): one order is always updated atomically, but an order and its index markers (§9) are separate objects and can briefly disagree. We accept that and design readers to tolerate it.
 - **Reads dominate**: browsing restaurants and menus is read-heavy and easy to cache; the store itself replicates objects. Orders are write-heavy but partition naturally by restaurant (`index/restaurant-active/<rid>/`).
 - **Snapshotting prices** into `OrderLine` means orders never need to join back to the current menu.
@@ -306,7 +311,7 @@ Everything is under a configurable root prefix (e.g. `food/`), so the bucket can
 ### Write rules (tolerating eventual consistency)
 1. **The order object is the truth; markers are hints.** A reader always GETs the order and re-checks status and ownership before showing or acting on it.
 2. **Add markers *before* writing the order, remove them *after*.** The index is then always a superset of the truth: a crash can leave a stale marker, which readers skip (and may delete), but never an order missing from its list.
-3. **Conditional writes** on every order update: `PutObject` with `ifMatch(etag)` from the preceding `GetObject`. Create uses `ifNoneMatch("*")`. A rejected write (HTTP 412 Precondition Failed or 409) maps to **409 Conflict** for the client.
+3. **Conditional writes** on every order update, inside `update(id, change)`: `GetObject` (order + ETag), apply `change`, `PutObject` with `ifMatch(etag)`. Create uses `ifNoneMatch("*")`. If the write is rejected (HTTP 412 Precondition Failed, or 409), someone else changed the order in between: re-read it and apply `change` again. If the change is no longer allowed (e.g. already claimed), the `Order` method throws `ConflictException` → **409 Conflict** for the client. Retry a small, fixed number of times before giving up with 409.
 4. **No swallowed exceptions.** Unlike the LC3 demo, a missing key returns 404 (`NoSuchKey` → not found), every other S3 error is logged, and only "bucket already exists" is ignored at startup.
 
 **To verify early:** conditional writes (`If-Match` / `If-None-Match` on PUT) must work on the S3 service we use (MinIO play, later the course's cloud). The claim step depends on them. If they aren't supported, that becomes a documented limitation in the report.
@@ -321,19 +326,28 @@ Everything is under a configurable root prefix (e.g. `food/`), so the bucket can
 ```
 src/main/java/lsit/
 ├── Main.java
-├── Config.java                      // Security + GitLab group → ROLE_ mapping (Phase 3)
-├── Models/                          // core: depends on nothing
+├── Config.java                      // Lab 3: security + GitLab group → ROLE_ mapping
+├── S3Config.java                    // Lab 4: one shared S3 client
+├── Models/                          // core: depends on nothing (except Exceptions)
 │   ├── Order.java, OrderLine.java, OrderStatus.java
 │   ├── Restaurant.java, MenuItem.java, Address.java
-│   └── Views.java                   // @JsonView marker interfaces: Customer, Restaurant, Courier
+│   └── Views.java                   // @JsonView: Everyone, Customer, RestaurantOwner, Courier
+├── Exceptions/                      // core: NotFoundException (404), ConflictException (409)
 ├── Repositories/
-│   ├── IOrderRepository.java, IRestaurantRepository.java, IMenuItemRepository.java   // core interfaces
-│   ├── InMemory*Repository.java     // infrastructure; default (repositories.type missing or inmemory)
-│   └── S3*Repository.java           // infrastructure; repositories.type = s3 (§9)
+│   ├── IRestaurantRepo.java, IMenuItemRepo.java, IOrderRepo.java   // core interfaces
+│   ├── InMemory*Repo.java           // infrastructure; default (repositories.type missing or inmemory)
+│   ├── S3Store.java                 // Lab 4: shared S3 helper (JSON + ETag, prefixes, markers)
+│   └── S3*Repo.java                 // infrastructure; repositories.type = s3 (§9)
 └── Controllers/
-    ├── RestaurantController.java    // steps 1–6, 10
-    └── OrderController.java         // steps 7–9, 11–17
+    ├── RestaurantController.java    // steps 1–6 (restaurants + menu)
+    ├── OrderController.java         // steps 7–17 (incl. step 10, which needs the order repo)
+    ├── ApiExceptionHandler.java     // exceptions → 400 / 404 / 409 with {"error": "..."}
+    └── CurrentUser.java             // Lab 3: the logged-in user's issuer#sub
+
+src/test/java/lsit/                  // mirrors main: Controllers/, Models/, Repositories/
 ```
+
+See [ROADMAP.md](ROADMAP.md) for every file, its purpose and its status.
 
 ## 11. Decision log
 
@@ -353,3 +367,13 @@ src/main/java/lsit/
 | 2026-11-22 | Markers added before / removed after the order write | Stale markers are harmless (readers re-check); missing ones would hide orders |
 | 2026-11-22 | Conditional writes (`If-Match`) for every order update | Prevents double claims and lost updates without locks or a database |
 | 2026-11-22 | One `repositories.type` switch for all repositories | S3 repositories share a bucket and indexes; per-repo switches could mix storage types inconsistently |
+| 2026-11-29 | Lifecycle rules as methods on `Order`, plus an `Order.place(...)` factory | Rules live in one place and are testable without Spring; controllers stay thin |
+| 2026-11-29 | `claimable()` instead of `isClaimable()` | Jackson treats `is…`/`get…` methods as fields and would send them as JSON |
+| 2026-11-29 | `IOrderRepo.update(id, change)` instead of a `version` field | One contract for both stores: in memory `computeIfPresent` makes it atomic, in S3 the ETag + `If-Match` does. Controllers never see the concurrency mechanism, so they don't change in Lab 4 |
+| 2026-11-29 | `ConcurrentHashMap` in the in-memory repos | Tomcat serves requests on several threads at once; a plain `HashMap` can break under concurrent writes |
+| 2026-11-29 | Ids and `restaurantId` always taken from the URL, never from the request body | A client can't choose ids or move a menu item into another restaurant |
+| 2026-11-29 | New menu items start available; the menu (step 6) shows only available items | Marking an item sold out hides it from customers without deleting it |
+| 2026-11-29 | Menu endpoints live in `RestaurantController` | The menu belongs to a restaurant (`/restaurants/{id}/menu`); one controller for the restaurant side |
+| 2026-11-29 | One `ApiExceptionHandler` (`@RestControllerAdvice`) with `{"error": "..."}` bodies | Same error format everywhere; controllers just throw `NotFoundException` / `ConflictException` |
+| 2026-11-29 | Every endpoint that returns a model has a `@JsonView` | A method without one sends all fields, including internal ids like `ownerId` |
+| 2026-11-29 | Controller unit tests call the controller directly with in-memory repos, no Spring | Fast and simple; possible because controllers get their repos through the constructor |
