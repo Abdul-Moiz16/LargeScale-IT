@@ -25,7 +25,7 @@ public class RestaurantController {
     }
 
     @PostMapping("/restaurants") // post means create new resource, in this case a restaurant and requestbody spring turns the JSON sent by client into res object
-    public Restaurant rergister(@RequestBody Restaurant r) {
+    public Restaurant register(@RequestBody Restaurant r) {
         if (r.name == null || r.name.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Restaurant name is required");
         }
