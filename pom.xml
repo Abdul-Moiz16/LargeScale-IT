@@ -16,8 +16,7 @@
     <packaging>jar</packaging>
 
     <properties>
-        <maven.compiler.source>25</maven.compiler.source>
-        <maven.compiler.target>25</maven.compiler.target>
+        <java.version>25</java.version>
         <exec.mainClass>lsit.Main</exec.mainClass>
         <start-class>lsit.Main</start-class>
     </properties>
