@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import lsit.Exceptions.NotFoundException;
+import lsit.Models.MenuItem;
 import lsit.Models.Restaurant;
 import lsit.Repositories.InMemoryMenuItemRepo;
 import lsit.Repositories.InMemoryRestaurantRepo;
@@ -59,5 +60,26 @@ class RestaurantControllerTest {
         var e = assertThrows(ResponseStatusException.class,
                 () -> controller.register(new Restaurant()));
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
+    }
+
+    @Test
+    void soldOutItemDisappearsFromMenu() {
+        Restaurant r = new Restaurant();
+        r.name = "Pizza Roma";
+        Restaurant saved = controller.register(r);
+
+        MenuItem pizza = new MenuItem();
+        pizza.name = "Margherita";
+        pizza.priceCents = 950;
+        MenuItem added = controller.addMenuItem(saved.id, pizza);
+
+        assertEquals(1, controller.getMenu(saved.id).size());     // before
+
+        MenuItem soldOut = new MenuItem();
+        soldOut.priceCents = 950;
+        soldOut.available = false;
+        controller.updateMenuItem(saved.id, added.id, soldOut);   // action
+
+        assertTrue(controller.getMenu(saved.id).isEmpty());       // after
     }
 }
