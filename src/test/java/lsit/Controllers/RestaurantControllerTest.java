@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import lsit.Exceptions.NotFoundException;
 import lsit.Models.Restaurant;
 import lsit.Repositories.InMemoryRestaurantRepo;
 
@@ -48,12 +49,10 @@ class RestaurantControllerTest {
     }
 
     @Test
-    void unknownIdGives404() {
-        var e = assertThrows(ResponseStatusException.class,
-                () -> controller.get(UUID.randomUUID()));
-        assertEquals(HttpStatus.NOT_FOUND, e.getStatusCode());
+    void unknownIdThrowsNotFound() {
+        assertThrows(NotFoundException.class, () -> controller.get(UUID.randomUUID()));
     }
-
+    
     @Test
     void missingNameGives400() {
         var e = assertThrows(ResponseStatusException.class,
