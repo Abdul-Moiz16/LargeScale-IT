@@ -16,6 +16,7 @@ import lsit.Models.Views;
 
 import lsit.Models.Restaurant;
 import lsit.Repositories.IRestaurantRepo;
+import lsit.Exceptions.NotFoundException;
 
 @RestController  // spring send web req to this class and return values are turned into JSON automatically
 public class RestaurantController {
@@ -63,7 +64,7 @@ public class RestaurantController {
     // 404 helper
     private Restaurant orNotFound(Restaurant r) {
         if (r == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "restaurant not found");
+            throw new NotFoundException("restaurant not found");
         }
         return r;
     }
