@@ -7,24 +7,30 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
-import com.fasterxml.jackson.annotation.JsonView;
-import lsit.Models.Views;
 
-import lsit.Models.Restaurant;
-import lsit.Repositories.IRestaurantRepo;
+import com.fasterxml.jackson.annotation.JsonView;
+
 import lsit.Exceptions.NotFoundException;
+import lsit.Models.MenuItem;
+import lsit.Models.Restaurant;
+import lsit.Models.Views;
+import lsit.Repositories.IMenuItemRepo;
+import lsit.Repositories.IRestaurantRepo;
 
 @RestController  // spring send web req to this class and return values are turned into JSON automatically
 public class RestaurantController {
 
     private final IRestaurantRepo restaurants;
-
-    public RestaurantController(IRestaurantRepo restaurants) {
+    private final IMenuItemRepo menu;
+    
+    public RestaurantController(IRestaurantRepo restaurants, IMenuItemRepo menu) {
         this.restaurants = restaurants;
+        this.menu = menu;
     }
 
     @JsonView(Views.Everyone.class)
@@ -60,6 +66,49 @@ public class RestaurantController {
     @GetMapping("/restaurants/{id}")
     public Restaurant get(@PathVariable UUID id) {
         return orNotFound(restaurants.getById(id));
+    }
+
+    // adding menu item
+    @JsonView(Views.Everyone.class)
+    @PostMapping("/restaurants/{id}/menu")
+    public MenuItem addMenuItem(@PathVariable UUID id, @RequestBody MenuItem item) {
+        orNotFound(restaurants.getById(id));
+        validate(item);
+        item.restaurantId = id;
+        return menu.create(item);
+    }
+
+    // changing price / availability
+    @JsonView(Views.Everyone.class)
+    @PutMapping("/restaurants/{id}/menu/{itemId}")
+    public MenuItem updateMenuItem(@PathVariable UUID id, @PathVariable UUID itemId, @RequestBody MenuItem item) {
+        if (item.priceCents <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "price must be above zero");
+        }
+        item.restaurantId = id;
+        item.id = itemId;
+        MenuItem updated = menu.update(item);
+        if (updated == null) throw new NotFoundException("menu item not found");
+        return updated;
+    }
+
+    // view menu, only available items
+    @JsonView(Views.Everyone.class)
+    @GetMapping("/restaurants/{id}/menu")
+    public List<MenuItem> getMenu(@PathVariable UUID id) {
+        orNotFound(restaurants.getById(id));
+        return menu.getByRestaurant(id).stream()
+                .filter(i -> i.available)
+                .toList();
+    }
+
+    private void validate(MenuItem item) {
+        if (item.name == null || item.name.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "name is required");
+        }
+        if (item.priceCents <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "price must be above zero");
+        }
     }
     // 404 helper
     private Restaurant orNotFound(Restaurant r) {
