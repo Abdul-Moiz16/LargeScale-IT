@@ -14,6 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import lsit.Exceptions.NotFoundException;
 import lsit.Models.Restaurant;
+import lsit.Repositories.InMemoryMenuItemRepo;
 import lsit.Repositories.InMemoryRestaurantRepo;
 
 class RestaurantControllerTest {
@@ -22,7 +23,7 @@ class RestaurantControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new RestaurantController(new InMemoryRestaurantRepo());
+        controller = new RestaurantController(new InMemoryRestaurantRepo(), new InMemoryMenuItemRepo());
     }
 
     @Test
