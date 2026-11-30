@@ -146,4 +146,42 @@ public class OrderController {
         return o;
     }
 
+    // courier sees orders that are accepted or ready and have no courier yet
+    @JsonView(Views.Courier.class)
+    @GetMapping("/orders/claimable")
+    public List<Order> claimable() {
+        return orders.getClaimable();
+    }
+
+    // courier claims an order; only one courier can win (atomic update + Order.claim)
+    @JsonView(Views.Courier.class)
+    @PostMapping("/orders/{id}/claim")
+    public Order claim(@PathVariable UUID id) {
+        if (orders.getById(id) == null) throw new NotFoundException("order not found");
+        return orders.update(id, o -> o.claim(DEV_USER));
+    }
+
+    // the assigned courier picks up the food
+    @JsonView(Views.Courier.class)
+    @PostMapping("/orders/{id}/pickup")
+    public Order pickUp(@PathVariable UUID id) {
+        courierOrder(id);
+        return orders.update(id, Order::pickUp);
+    }
+
+    // the assigned courier delivers
+    @JsonView(Views.Courier.class)
+    @PostMapping("/orders/{id}/deliver")
+    public Order deliver(@PathVariable UUID id) {
+        courierOrder(id);
+        return orders.update(id, Order::deliver);
+    }
+
+    // the order if it exists AND the caller is its courier; otherwise 404
+    private Order courierOrder(UUID id) {
+        Order o = orders.getById(id);
+        if (o == null || !DEV_USER.equals(o.courierId)) throw new NotFoundException("order not found");
+        return o;
+    }
+
 }
