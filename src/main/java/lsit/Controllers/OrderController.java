@@ -101,4 +101,49 @@ public class OrderController {
         return o;
     }
 
+    // the restaurant sees its active orders (placed, accepted, ready)
+    @JsonView(Views.RestaurantOwner.class)
+    @GetMapping("/restaurants/{id}/orders")
+    public List<Order> incoming(@PathVariable UUID id) {
+        if (restaurants.getById(id) == null) throw new NotFoundException("restaurant not found");
+        return orders.getActiveByRestaurant(id);
+    }
+
+    // restaurant accepts
+    @JsonView(Views.RestaurantOwner.class)
+    @PostMapping("/orders/{id}/accept")
+    public Order accept(@PathVariable UUID id) {
+        restaurantOrder(id);
+        return orders.update(id, Order::accept);
+    }
+
+    // why the order is rejected
+    public record RejectRequest(String reason) {}
+
+    // restaurant rejects with a reason
+    @JsonView(Views.RestaurantOwner.class)
+    @PostMapping("/orders/{id}/reject")
+    public Order reject(@PathVariable UUID id, @RequestBody RejectRequest body) {
+        if (body == null || body.reason() == null || body.reason().isBlank()) {
+            throw badRequest("reason is required");
+        }
+        restaurantOrder(id);
+        return orders.update(id, o -> o.reject(body.reason()));
+    }
+
+    //  restaurant marks the food ready for pickup
+    @JsonView(Views.RestaurantOwner.class)
+    @PostMapping("/orders/{id}/ready")
+    public Order ready(@PathVariable UUID id) {
+        restaurantOrder(id);
+        return orders.update(id, Order::markReady);
+    }
+
+    // the order if it exists also check that the caller owns its restaurant, else 404
+    private Order restaurantOrder(UUID id) {
+        Order o = orders.getById(id);
+        if (o == null) throw new NotFoundException("order not found");
+        return o;
+    }
+
 }
