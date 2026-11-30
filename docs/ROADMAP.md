@@ -33,11 +33,11 @@ LargeScale-IT/
     │   │   ├── S3Config.java        [to do] Lab 4: shared S3 client
     │   │   ├── Models/              [done] business entities (core)
     │   │   ├── Exceptions/          [done] NotFound / Conflict
-    │   │   ├── Repositories/        [in progress] restaurants + menu done, orders to do
-    │   │   └── Controllers/         [in progress] restaurants + menu done, orders to do
+    │   │   ├── Repositories/        [done] interfaces + in-memory (S3 versions: Lab 4)
+    │   │   └── Controllers/         [done] all 17 process steps (security: Lab 3)
     │   └── resources/
     │       └── application.yml      [to do] Lab 3 + 4 settings (from env vars)
-    └── test/java/lsit/              [in progress] automated tests (needed for the CI test stage)
+    └── test/java/lsit/              [done] 21 tests for Lab 2 (needed for the CI test stage)
 ```
 
 ## 2. Source code: `src/main/java/lsit/`
@@ -79,8 +79,8 @@ Input errors (missing name, quantity < 1) use Spring's `ResponseStatusException(
 | `InMemoryRestaurantRepo.java` | `ConcurrentHashMap` implementation. Generates ids, starts restaurants closed. | 2 | done |
 | `IMenuItemRepo.java` | `create`, `getById(restaurantId, itemId)` (null if missing or another restaurant's), `getByRestaurant(restaurantId)`, `update(item)` (price/availability only). | 2 | done |
 | `InMemoryMenuItemRepo.java` | In-memory implementation of the above. New items start available. | 2 | done |
-| `IOrderRepo.java` | `create`, `getById`, `getByCustomer(customerId)`, `getActiveByRestaurant(restaurantId)` (PLACED / ACCEPTED / READY_FOR_PICKUP), `getClaimable()`, and `update(UUID id, Consumer<Order> change)`: the controller passes the change (e.g. `o -> o.claim(courierId)`) and the repo applies it atomically. This one contract hides the concurrency mechanism, so the S3 version can implement it with ETag + `If-Match`. | 2 | to do |
-| `InMemoryOrderRepo.java` | In-memory implementation. `update` is `orders.computeIfPresent(id, (k, o) -> { change.accept(o); return o; })`, which runs the change while holding that one order, so two simultaneous claims are handled one after the other. | 2 | to do |
+| `IOrderRepo.java` | `create`, `getById`, `getByCustomer(customerId)`, `getActiveByRestaurant(restaurantId)` (PLACED / ACCEPTED / READY_FOR_PICKUP), `getClaimable()`, and `update(UUID id, Consumer<Order> change)`: the controller passes the change (e.g. `o -> o.claim(courierId)`) and the repo applies it atomically. This one contract hides the concurrency mechanism, so the S3 version can implement it with ETag + `If-Match`. | 2 | done |
+| `InMemoryOrderRepo.java` | In-memory implementation. `update` is `orders.computeIfPresent(id, (k, o) -> { change.accept(o); return o; })`, which runs the change while holding that one order, so two simultaneous claims are handled one after the other. | 2 | done |
 | `S3Store.java` | Small shared helper for the S3 repos: read JSON + ETag, write JSON (optionally with `If-Match` / `If-None-Match`), list keys under a prefix, put/delete empty marker objects, hash user ids. Avoids writing the same S3 code three times. | 4 | to do |
 | `S3RestaurantRepo.java` | `restaurants/<rid>` + `index/open-restaurants/<rid>` markers. | 4 | to do |
 | `S3MenuItemRepo.java` | `menu-items/<rid>/<itemId>`. | 4 | to do |
@@ -94,7 +94,7 @@ Every in-memory repo gets `@ConditionalOnProperty(name="repositories.type", havi
 |---|---|---|---|
 | `HomeController.java` | `GET /` hello. In Lab 3, temporarily also `GET /user` to inspect what GitLab sends, removed or restricted afterwards. | 2/3 | done |
 | `RestaurantController.java` | Steps 1–6: register restaurant, open/close, add menu item, change price/availability, browse open restaurants, view menu (available items only). Input validation → 400; every method has `@JsonView(Views.Everyone.class)`. | 2 | done |
-| `OrderController.java` | Steps 7–17: place, track, cancel, see incoming (`GET /restaurants/{id}/orders` lives here because it needs the order repo), accept, reject, ready, claimable, claim, pick up, deliver. Each step = one method that calls `orders.update(id, o -> o.<lifecycleMethod>())`, with the role's view (`Customer` / `RestaurantOwner` / `Courier`). Until Lab 3, the customer/courier id is a fixed placeholder. | 2 | to do |
+| `OrderController.java` | Steps 7–17: place, track, cancel, see incoming (`GET /restaurants/{id}/orders` lives here because it needs the order repo), accept, reject, ready, claimable, claim, pick up, deliver. Each step = one method that calls `orders.update(id, o -> o.<lifecycleMethod>())`, with the role's view (`Customer` / `RestaurantOwner` / `Courier`). Placing an order copies name and price from the menu. Until Lab 3, every caller is the placeholder `DEV_USER`; the ownership helpers `ownOrder` / `restaurantOrder` / `courierOrder` are where Lab 3's checks go. | 2 | done |
 | `ApiExceptionHandler.java` | `@RestControllerAdvice`: turns `NotFoundException` → 404, `ConflictException` → 409 and `ResponseStatusException` → its status, all with a small JSON body `{ "error": "…" }`, in one place instead of try/catch in every method. | 2 | done |
 | `CurrentUser.java` | Helper that reads the logged-in user's `issuer#sub` (the `id` attribute set in `Config.gitlabUserService`) so controllers can set and check `ownerId` / `customerId` / `courierId`. | 3 | to do |
 
@@ -102,7 +102,7 @@ Every in-memory repo gets `@ConditionalOnProperty(name="repositories.type", havi
 
 | File | What it's for | Lab | Status |
 |---|---|---|---|
-| `pom.xml` | Java 25, Spring Boot 4.1.2, webmvc, springdoc. **Lab 2 (done):** `spring-boot-starter-test` (test scope). **Lab 3:** add `spring-boot-starter-security`, `spring-boot-starter-oauth2-client`. **Lab 4:** add `software.amazon.awssdk:s3` `2.57.8` (pinned, not managed by Spring Boot). | 2–4 | done (base) |
+| `pom.xml` | `<java.version>25</java.version>` (not `maven.compiler.source/target`: the Spring Boot parent's default `release=17` would override them), Spring Boot 4.1.2, webmvc, springdoc. **Lab 2 (done):** `spring-boot-starter-test` (test scope). **Lab 3:** add `spring-boot-starter-security`, `spring-boot-starter-oauth2-client`. **Lab 4:** add `software.amazon.awssdk:s3` `2.57.8` (pinned, not managed by Spring Boot). | 2–4 | done (base) |
 | `src/main/resources/application.yml` | **Lab 3:** GitLab OIDC registration (`${GITLAB_CLIENT_ID}`, `${GITLAB_CLIENT_SECRET}`, issuer `https://gitlab.maastrichtuniversity.nl`, `user-name-attribute: sub`). **Lab 4:** `repositories.type: s3` and the S3 settings (`${S3_BUCKET}`, `${S3_ACCESS_KEY}`, `${S3_SECRET_KEY}`, endpoint, prefix). Never contains real secrets. | 3–4 | to do |
 | `.env.example` | Names of every env var the app needs, with empty values, so a teammate knows what to set. The real `.env` is gitignored. | 3 | to do |
 | `mvnw`, `mvnw.cmd`, `.mvn/wrapper/` | Maven wrapper (`mvn wrapper:wrapper`): builds with the same Maven version everywhere, including CI. Rubric: "reproducible codebase". | any | to do |
@@ -114,11 +114,13 @@ Needed because the CI pipeline must *build, test and deploy* (rubric).
 
 | File | What it tests | Lab | Status |
 |---|---|---|---|
-| `Models/OrderTest.java` | `place(...)` computes the total and sets `PLACED`; every allowed status change works; every illegal one throws `ConflictException`; `claim` only once. Plain JUnit, no Spring: fast. | 2 | to do |
-| `Repositories/InMemoryOrderRepoTest.java` | Two couriers claim the same order through `update(id, o -> o.claim(...))`: the first succeeds, the second gets `ConflictException`. | 2 | to do |
+| `Models/OrderTest.java` | `place(...)` computes the total and sets `PLACED`; the happy path ends `DELIVERED`; cancel after accept, a second claim, and pick-up without courier throw `ConflictException`. Plain JUnit, no Spring: fast. | 2 | done (5 tests) |
+| `Repositories/InMemoryOrderRepoTest.java` | Unknown id returns null; a claimed order leaves the claimable list; a second claim fails; **20 couriers claiming at the same moment on virtual threads: exactly one wins** (proves `update` is atomic). | 2 | done (4 tests) |
 | `Controllers/RestaurantControllerTest.java` | Calls the controller directly with in-memory repos (no Spring): new restaurant gets an id and starts closed; open restaurant appears in the open list; unknown id → `NotFoundException`; missing name → 400; sold-out item disappears from the menu. | 2 | done (5 tests) |
-| `Controllers/OrderControllerTest.java` | Same style: happy path PLACED → DELIVERED; `ConflictException` on an illegal step. From Lab 3: 403 for wrong role (needs Spring: `@WithMockUser(roles=…)` / `oauth2Login()`). | 2–3 | to do |
-| `MainTest.java` | `@SpringBootTest` context loads (catches wiring mistakes like two repos for one interface). | 2 | to do |
+| `Controllers/OrderControllerTest.java` | Same style: full process PLACED → DELIVERED; price comes from the menu, not the client; closed restaurant → `ConflictException`; quantity 0 → 400; no cancel after accept; no pick-up before ready; a claimed order leaves the claimable list. From Lab 3: 403 for wrong role (needs Spring: `@WithMockUser(roles=…)` / `oauth2Login()`). | 2–3 | done (7 tests) |
+| `MainTest.java` | `@SpringBootTest` context loads (catches wiring mistakes like two repos for one interface, which matters once Lab 4 adds the S3 repos). | 2–4 | to do |
+
+Run all tests with `mvn clean test`. Use `clean`: VS Code compiles into the same `target/` folder, and a stale class file from it can cause a fake "Unresolved compilation problem".
 
 ## 5. Deployment and automation (waiting for the course)
 
@@ -147,8 +149,8 @@ Each milestone ends with something you can try in Swagger UI.
 - [x] **Lab 2b, menu:** `MenuItem` → `IMenuItemRepo` → `InMemoryMenuItemRepo` → menu endpoints (steps 3, 4, 6) + test
 - [x] **Lab 2c, errors and views:** `Exceptions/` + `ApiExceptionHandler`; `Views.java` + `@JsonView` on the restaurant endpoints
 - [x] **Lab 2d-1, order models:** `OrderStatus`, `OrderLine`, `Order` (+ `place` and lifecycle)
-- [ ] **Lab 2d-2, order storage:** `IOrderRepo` (with `update(id, change)`) → `InMemoryOrderRepo` → `OrderTest`, `InMemoryOrderRepoTest`
-- [ ] **Lab 2d-3, order endpoints:** `OrderController` (customer steps 7–9, restaurant steps 10–13, courier steps 14–17) + `OrderControllerTest`
+- [x] **Lab 2d-2, order storage:** `IOrderRepo` (with `update(id, change)`) → `InMemoryOrderRepo` → `OrderTest`, `InMemoryOrderRepoTest`
+- [x] **Lab 2d-3, order endpoints:** `OrderController` (customer steps 7–9, restaurant steps 10–13, courier steps 14–17) + `OrderControllerTest`. **Lab 2 complete: 21 tests, merged to `main` (PR #2).**
 - [ ] **Lab 3:** GitLab group + subgroups + Application → `pom.xml` + `application.yml` → `Config.java` → `@PreAuthorize` everywhere → `CurrentUser` + ownership checks → test redirect/403/200 per role
 - [ ] **Lab 4:** verify conditional writes on MinIO → `S3Config` + `S3Store` → `S3RestaurantRepo`, `S3MenuItemRepo`, `S3OrderRepo` → `repositories.type: s3` as primary → restart test + two-copies test
 - [ ] **Later:** Maven wrapper → `Dockerfile` → `.gitlab-ci.yml` → `infra/*.tf` → deploy stage

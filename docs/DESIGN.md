@@ -223,9 +223,9 @@ One endpoint per process step, not generic CRUD. Ownership checks happen in addi
 | 5 | Browse open restaurants | `GET /restaurants?open=true` | customer | — | — |
 | 6 | View menu | `GET /restaurants/{id}/menu` | customer | only available items | — |
 | 7 | Place order | `POST /orders` | customer | restaurant open, items available & belong to it | PLACED |
-| 8 | Track own orders | `GET /orders?mine=true`, `GET /orders/{id}` | customer | `customerId` = caller | — |
+| 8 | Track own orders | `GET /orders/mine`, `GET /orders/{id}` | customer | `customerId` = caller | — |
 | 9 | Cancel order | `POST /orders/{id}/cancel` | customer | own order, status PLACED | CANCELLED |
-| 10 | See incoming orders | `GET /restaurants/{id}/orders?status=…` | restaurant | owner | — |
+| 10 | See incoming orders | `GET /restaurants/{id}/orders` (active only: PLACED, ACCEPTED, READY_FOR_PICKUP) | restaurant | owner | — |
 | 11 | Accept order | `POST /orders/{id}/accept` | restaurant | owner, status PLACED | ACCEPTED |
 | 12 | Reject order | `POST /orders/{id}/reject` (body: reason) | restaurant | owner, status PLACED | REJECTED |
 | 13 | Mark ready | `POST /orders/{id}/ready` | restaurant | owner, status ACCEPTED | READY_FOR_PICKUP |
@@ -242,8 +242,12 @@ Error mapping:
 | Logged in, wrong role | 403 Forbidden |
 | Right role, but not the owner / assigned courier | **404 Not Found**: the same answer as "does not exist", so ids of other people's orders and restaurants can't be probed |
 | Entity does not exist | 404 Not Found (never a generic 500) |
-| Illegal status transition, order already claimed, concurrent change | 409 Conflict |
-| Invalid input (missing fields, quantity < 1, price ≤ 0, unknown or unavailable menu item) | 400 Bad Request |
+| Illegal status transition, order already claimed, concurrent change, ordering from a closed restaurant | 409 Conflict |
+| Invalid input (missing fields, quantity < 1, price ≤ 0, missing reject reason, unknown or unavailable menu item) | 400 Bad Request |
+
+All errors our code raises come back as `{"error": "..."}` (`ApiExceptionHandler`). **Known gap:** a body that isn't valid JSON, or a value of the wrong type (e.g. a malformed UUID), is rejected by Spring *before* our code runs, so it gets Spring's default 400 body (`timestamp`, `status`, `error`, `path`). One extra handler for `HttpMessageNotReadableException` would make it consistent.
+
+**Until Lab 3 (login)**, every request acts as one placeholder user, `DEV_USER` in `OrderController`. The ownership checks are already written as helpers (`ownOrder`, `restaurantOrder`, `courierOrder`); Lab 3 replaces the placeholder with the logged-in user and adds the restaurant-owner check.
 
 Menu items live under their restaurant in the URL (`/restaurants/{id}/menu/{itemId}`), which mirrors their storage prefix (§9) and makes the owner check a single lookup of `{id}`.
 
@@ -261,7 +265,7 @@ Each role sees only what its steps need.
 | `rejectionReason` | ✓ | ✓ | — |
 | timestamps | ✓ | ✓ | `readyAt` only |
 
-For couriers, the claimable list also needs the restaurant's pickup address; it is returned alongside each order from `Restaurant` (name + address only, never `ownerId`).
+For couriers, the claimable list also needs the restaurant's pickup address. **Current implementation:** the list returns the orders only, and the courier looks up the pickup address with `GET /restaurants/{restaurantId}` (name + address, never `ownerId`). That costs one extra request per order; returning name + address alongside each order is a possible improvement.
 Internal user ids (`customerId`, `ownerId`, `courierId`) are never exposed: they are only used for ownership checks.
 
 **One endpoint per role.** `@JsonView` is fixed per controller method, so a view cannot vary with the caller's role. That is why every role reads orders through its own endpoint (step 8 customer, step 10 restaurant, step 14 courier). Don't merge them into one shared `GET /orders/{id}` later, or the per-role views stop working.
@@ -377,3 +381,11 @@ See [ROADMAP.md](ROADMAP.md) for every file, its purpose and its status.
 | 2026-11-29 | One `ApiExceptionHandler` (`@RestControllerAdvice`) with `{"error": "..."}` bodies | Same error format everywhere; controllers just throw `NotFoundException` / `ConflictException` |
 | 2026-11-29 | Every endpoint that returns a model has a `@JsonView` | A method without one sends all fields, including internal ids like `ownerId` |
 | 2026-11-29 | Controller unit tests call the controller directly with in-memory repos, no Spring | Fast and simple; possible because controllers get their repos through the constructor |
+| 2026-11-29 | `<java.version>25</java.version>` in `pom.xml` instead of `maven.compiler.source/target` | **Problem hit:** the Spring Boot parent defaults to `maven.compiler.release=17`, which overrides source/target, so the code was silently compiled as Java 17. A test using `Thread.ofVirtual()` (Java 21+) exposed it |
+| 2026-11-30 | `GET /orders/mine` instead of `GET /orders?mine=true` | A customer only ever sees their own orders, so a parameter adds nothing; "mine" comes from the login, never from the request |
+| 2026-11-30 | Step 10 returns active orders only, no `?status=` filter | The restaurant's work list is exactly PLACED / ACCEPTED / READY_FOR_PICKUP; finished orders don't belong there |
+| 2026-11-30 | Ordering from a closed restaurant → 409, unknown/unavailable menu item → 400 | Closed is a valid request at the wrong time (state conflict); a bad item id is a bad request |
+| 2026-11-30 | Prices and names in `OrderLine` always copied from the menu, never from the request | A client can't choose its own price; tested in `OrderControllerTest.priceComesFromMenuNotFromClient` |
+| 2026-11-30 | Reject body is a small record `RejectRequest(String reason)` | Rejecting needs one field; reusing `Order` as the body would suggest other fields can be sent |
+| 2026-11-30 | Claimable list without pickup address (courier calls `GET /restaurants/{id}`) | Simpler for now; costs one extra request per order. Trade-off recorded in §7 |
+| 2026-11-30 | Placeholder user `DEV_USER` until Lab 3 | Lets the whole process run and be tested before login exists; one constant to replace |
