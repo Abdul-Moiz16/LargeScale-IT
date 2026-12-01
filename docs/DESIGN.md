@@ -17,11 +17,13 @@ Roles come from GitLab subgroups (SSO), never from a table in our database.
 
 | Role | GitLab subgroup | Spring authority | Responsibilities |
 |---|---|---|---|
-| Customer | `<group>/customer` | `ROLE_<group>/customer` | Browse, place order, cancel (before acceptance), track own orders |
-| Restaurant | `<group>/restaurant` | `ROLE_<group>/restaurant` | Register restaurant, manage menu, open/close, accept/reject, mark ready |
-| Courier | `<group>/courier` | `ROLE_<group>/courier` | See claimable orders, claim one, pick up, deliver |
+| Customer | `food-delivery-g13/customer` | `ROLE_food-delivery-g13/customer` | Browse, place order, cancel (before acceptance), track own orders |
+| Restaurant | `food-delivery-g13/restaurant` | `ROLE_food-delivery-g13/restaurant` | Register restaurant, manage menu, open/close, accept/reject, mark ready |
+| Courier | `food-delivery-g13/courier` | `ROLE_food-delivery-g13/courier` | See claimable orders, claim one, pick up, deliver |
 
-`<group>` is the full path of a GitLab group we create just to hold the three role subgroups (Live Coding 2 pattern). It is separate from the code repository `largescaleit-2026/students/group-13`; fill in the path once the group exists.
+`food-delivery-g13` is a **separate top-level GitLab group** that only holds the three role subgroups and the OAuth "Application" (Lab 3 handout). It contains no code; the code lives in `largescaleit-2026/projects/group-13-cs`. We are Owners of it, which is required because the role claim only lists groups a user owns (see below), and students can't be Owners inside the course's own group.
+
+**Login chain (identity federation, Week 2):** our app → GitLab (OpenID Connect) → Maastricht University login (with MFA) → back to GitLab → back to our app. Our app never sees a password; it only receives GitLab's answer: the user's `sub` and the groups they own.
 
 **Ownership, not membership:** the role mapping reads GitLab's `https://gitlab.org/claims/groups/owner` claim, which lists only the groups a user **owns**. Someone gets a role only if they are an *Owner* of that subgroup; Developer or Maintainer membership is not enough. When testing, make each teammate Owner of the role subgroup they are testing.
 
@@ -247,7 +249,16 @@ Error mapping:
 
 All errors our code raises come back as `{"error": "..."}` (`ApiExceptionHandler`). **Known gap:** a body that isn't valid JSON, or a value of the wrong type (e.g. a malformed UUID), is rejected by Spring *before* our code runs, so it gets Spring's default 400 body (`timestamp`, `status`, `error`, `path`). One extra handler for `HttpMessageNotReadableException` would make it consistent.
 
-**Until Lab 3 (login)**, every request acts as one placeholder user, `DEV_USER` in `OrderController`. The ownership checks are already written as helpers (`ownOrder`, `restaurantOrder`, `courierOrder`); Lab 3 replaces the placeholder with the logged-in user and adds the restaurant-owner check.
+**How the checks are enforced (Lab 3):**
+
+| Layer | Where | Question | Failure |
+|---|---|---|---|
+| URL rule | `Config.java`: `/restaurants/**`, `/orders/**`, `/user` need login; `/` and Swagger UI stay open | logged in at all? | redirect to GitLab login |
+| Role | `@Roles.Customer` / `@Roles.Restaurant` / `@Roles.Courier` on each endpoint (`Roles.java`, each wraps a `@PreAuthorize("hasRole('food-delivery-g13/...')")`) | right role for this step? | 403 |
+| Ownership | helpers in the controllers: `ownRestaurant`, `ownOrder`, `restaurantOrder`, `courierOrder`, comparing with `CurrentUser.id()` | is it *yours*? | 404 |
+
+`GET /restaurants/{id}` has no role annotation: any logged-in user may read a restaurant's name and address (couriers need the pickup address).
+The user id is `issuer#sub` (e.g. `https://gitlab.maastrichtuniversity.nl#12345`), built in `Config.gitlabUserService`. `ownerId` is set from it when a restaurant is registered, `customerId` when an order is placed, `courierId` when an order is claimed; never from the request body.
 
 Menu items live under their restaurant in the URL (`/restaurants/{id}/menu/{itemId}`), which mirrors their storage prefix (§9) and makes the owner check a single lookup of `{id}`.
 
@@ -330,7 +341,8 @@ Everything is under a configurable root prefix (e.g. `food/`), so the bucket can
 ```
 src/main/java/lsit/
 ├── Main.java
-├── Config.java                      // Lab 3: security + GitLab group → ROLE_ mapping
+├── Config.java                      // Lab 3: security filter chain + GitLab group → ROLE_ mapping
+├── Roles.java                       // Lab 3: @Roles.Customer / Restaurant / Courier (wrap @PreAuthorize)
 ├── S3Config.java                    // Lab 4: one shared S3 client
 ├── Models/                          // core: depends on nothing (except Exceptions)
 │   ├── Order.java, OrderLine.java, OrderStatus.java
@@ -346,7 +358,8 @@ src/main/java/lsit/
     ├── RestaurantController.java    // steps 1–6 (restaurants + menu)
     ├── OrderController.java         // steps 7–17 (incl. step 10, which needs the order repo)
     ├── ApiExceptionHandler.java     // exceptions → 400 / 404 / 409 with {"error": "..."}
-    └── CurrentUser.java             // Lab 3: the logged-in user's issuer#sub
+    ├── CurrentUser.java             // Lab 3: interface: the logged-in user's issuer#sub
+    └── GitLabCurrentUser.java       // Lab 3: reads it from Spring Security (tests pass a lambda instead)
 
 src/test/java/lsit/                  // mirrors main: Controllers/, Models/, Repositories/
 ```
@@ -388,4 +401,15 @@ See [ROADMAP.md](ROADMAP.md) for every file, its purpose and its status.
 | 2026-11-30 | Prices and names in `OrderLine` always copied from the menu, never from the request | A client can't choose its own price; tested in `OrderControllerTest.priceComesFromMenuNotFromClient` |
 | 2026-11-30 | Reject body is a small record `RejectRequest(String reason)` | Rejecting needs one field; reusing `Order` as the body would suggest other fields can be sent |
 | 2026-11-30 | Claimable list without pickup address (courier calls `GET /restaurants/{id}`) | Simpler for now; costs one extra request per order. Trade-off recorded in §7 |
-| 2026-11-30 | Placeholder user `DEV_USER` until Lab 3 | Lets the whole process run and be tested before login exists; one constant to replace |
+| 2026-11-30 | Placeholder user `DEV_USER` until Lab 3 | Lets the whole process run and be tested before login exists; one constant to replace (removed in Lab 3) |
+| 2026-11-30 | Code repo moved from `students/group-13` to `largescaleit-2026/projects/group-13-cs` | Lab 1 says team projects belong under `projects/`; name avoids a clash with another team's "Group 13" |
+| 2026-11-30 | Role groups in a separate top-level GitLab group `food-delivery-g13` | Lab 3 handout; we must be Owners for the role claim, which we can't be inside the course group; keeps identity separate from code and role names short |
+| 2026-12-01 | One GitLab Application with redirect `http://localhost:8080/...`, shared by the team | `localhost` is each developer's own machine, so one registration works for everyone; the deployed app will need its own redirect URI |
+| 2026-12-01 | Client id and secret only in a gitignored `.env`, loaded with `spring.config.import: optional:file:.env[.properties]`; `.env.example` lists the names | Secrets never in Git (other teams can read our repo); `optional:` lets CI/cloud use real environment variables instead |
+| 2026-12-01 | `scope: openid+profile+email` exactly as in Live Coding 2 | Our understanding: written this way Spring doesn't take the standard OIDC route and calls our `userService` hook, which maps groups to roles; GitLab still reads the three scopes. To confirm with the instructor |
+| 2026-12-01 | Roles from GitLab's `groups/owner` claim, mapped to `ROLE_<group path>` in `Config.gitlabUserService` | No role table in our app: who has which role is managed where people are managed (GitLab) |
+| 2026-12-01 | Own annotations `@Roles.Customer` / `Restaurant` / `Courier` wrapping `@PreAuthorize` | The group path is written once (`Roles.java`); controllers read like the business rule; renaming the group touches one file |
+| 2026-12-01 | Two layers: URL rule (login) + method rule (role), plus ownership checks in the controllers | Defense in depth (LC2): a forgotten URL rule is still covered by the method rule; roles alone can't tell *whose* order it is |
+| 2026-12-01 | `CurrentUser` interface + `GitLabCurrentUser` component | Controllers don't depend on Spring Security directly; unit tests pass `() -> "user-1"` instead of logging in |
+| 2026-12-01 | CSRF protection disabled | Demo shortcut from LC2 so Swagger POSTs work without tokens; with browser session cookies a real system should keep it on. Out of scope per course (no production hardening) |
+| 2026-12-01 | Login session kept in the app (Spring's default HTTP session) | Simplest for now; means N app copies need sticky sessions or a shared session store (see §8). To decide when deploying |

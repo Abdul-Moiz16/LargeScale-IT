@@ -11,7 +11,7 @@ LargeScale-IT/
 ├── pom.xml                          [done] build + dependencies incl. test lib (grows in Lab 3 and 4)
 ├── README.md                        [done] how to run (env vars added later)
 ├── .gitignore                       [done]
-├── .env.example                     [to do] list of required env vars, no values
+├── .env.example                     [done] list of required env vars, no values
 ├── mvnw, mvnw.cmd, .mvn/            [to do] Maven wrapper (reproducible builds)
 ├── Dockerfile                       [later] multi-stage container build
 ├── .dockerignore                    [later]
@@ -20,24 +20,25 @@ LargeScale-IT/
 │   ├── main.tf
 │   ├── variables.tf
 │   └── outputs.tf
-├── docs/
+├── docs/                            project documentation (in Git)
 │   ├── DESIGN.md                    [done] process, entities, API, S3 layout, decision log
 │   ├── ROADMAP.md                   [done] this file
-│   ├── evidence/                    [to do] screenshots for the report (403s, restarts, pipeline)
-│   └── *.pdf, image.png             [done] course material + rubric
+│   └── evidence/                    [to do] screenshots for the report (403s, restarts, pipeline)
+├── course-docs/                     [local only, gitignored] course PDFs (labs, live coding, summaries) + rubric.png
 └── src/
     ├── main/
     │   ├── java/lsit/
     │   │   ├── Main.java            [done]
-    │   │   ├── Config.java          [to do] Lab 3: security + GitLab role mapping
+    │   │   ├── Config.java          [done] Lab 3: security + GitLab role mapping
+    │   │   ├── Roles.java           [done] Lab 3: @Roles.Customer / Restaurant / Courier
     │   │   ├── S3Config.java        [to do] Lab 4: shared S3 client
     │   │   ├── Models/              [done] business entities (core)
     │   │   ├── Exceptions/          [done] NotFound / Conflict
     │   │   ├── Repositories/        [done] interfaces + in-memory (S3 versions: Lab 4)
-    │   │   └── Controllers/         [done] all 17 process steps (security: Lab 3)
+    │   │   └── Controllers/         [done] all 17 process steps, role + ownership checks
     │   └── resources/
-    │       └── application.yml      [to do] Lab 3 + 4 settings (from env vars)
-    └── test/java/lsit/              [done] 21 tests for Lab 2 (needed for the CI test stage)
+    │       └── application.yaml     [in progress] Lab 3 login settings done; Lab 4 S3 settings to do
+    └── test/java/lsit/              [done] 26 tests (needed for the CI test stage)
 ```
 
 ## 2. Source code: `src/main/java/lsit/`
@@ -47,8 +48,9 @@ LargeScale-IT/
 | File | What it's for | Lab | Status |
 |---|---|---|---|
 | `Main.java` | Starts Spring Boot (`@SpringBootApplication`). Nothing else ever goes here. | 2 | done |
-| `Config.java` | Security: the filter chain (login via GitLab, which URLs need login), and `gitlabUserService`, which turns GitLab groups into `ROLE_…` and builds the `issuer#sub` user id. Copy the *lambda* style from Live Coding 2 section 5 (the old `.oauth2Login()` style doesn't compile on Spring Security 7). | 3 | to do |
-| `S3Config.java` | Builds **one** `S3Client` bean (endpoint, credentials, path-style, region) from `application.yml`, shared by all three S3 repos instead of each building its own. Only active when `repositories.type=s3`. | 4 | to do |
+| `Config.java` | Security: the filter chain (login via GitLab; `/restaurants/**`, `/orders/**`, `/user` need login, `/` and Swagger stay open; CSRF off as in LC2), and `gitlabUserService`, which turns owned GitLab groups into `ROLE_…` and builds the `issuer#sub` user id. Lambda style from Live Coding 2 section 5 (the old `.oauth2Login()` style doesn't compile on Spring Security 7). | 3 | done |
+| `Roles.java` | Three annotations, `@Roles.Customer`, `@Roles.Restaurant`, `@Roles.Courier`, each wrapping `@PreAuthorize("hasRole('food-delivery-g13/...')")`. The GitLab group path appears only here. | 3 | done |
+| `S3Config.java` | Builds **one** `S3Client` bean (endpoint, credentials, path-style, region) from `application.yaml`, shared by all three S3 repos instead of each building its own. Only active when `repositories.type=s3`. | 4 | to do |
 
 ### `Models/`: the business entities (core, depends on nothing)
 
@@ -92,19 +94,20 @@ Every in-memory repo gets `@ConditionalOnProperty(name="repositories.type", havi
 
 | File | What it's for | Lab | Status |
 |---|---|---|---|
-| `HomeController.java` | `GET /` hello. In Lab 3, temporarily also `GET /user` to inspect what GitLab sends, removed or restricted afterwards. | 2/3 | done |
+| `HomeController.java` | `GET /` hello, plus the temporary Lab 3 debug endpoint `GET /user` (shows what GitLab sends). **Remove or restrict `/user` before merging Lab 3**: it exposes all user attributes. | 2/3 | done, `/user` to remove |
 | `RestaurantController.java` | Steps 1–6: register restaurant, open/close, add menu item, change price/availability, browse open restaurants, view menu (available items only). Input validation → 400; every method has `@JsonView(Views.Everyone.class)`. | 2 | done |
-| `OrderController.java` | Steps 7–17: place, track, cancel, see incoming (`GET /restaurants/{id}/orders` lives here because it needs the order repo), accept, reject, ready, claimable, claim, pick up, deliver. Each step = one method that calls `orders.update(id, o -> o.<lifecycleMethod>())`, with the role's view (`Customer` / `RestaurantOwner` / `Courier`). Placing an order copies name and price from the menu. Until Lab 3, every caller is the placeholder `DEV_USER`; the ownership helpers `ownOrder` / `restaurantOrder` / `courierOrder` are where Lab 3's checks go. | 2 | done |
+| `OrderController.java` | Steps 7–17: place, track, cancel, see incoming (`GET /restaurants/{id}/orders` lives here because it needs the order repo), accept, reject, ready, claimable, claim, pick up, deliver. Each step = one method that calls `orders.update(id, o -> o.<lifecycleMethod>())`, with the role's view (`Customer` / `RestaurantOwner` / `Courier`). Placing an order copies name and price from the menu. Each endpoint carries its role annotation; the ownership helpers `ownOrder` / `restaurantOrder` / `courierOrder` compare with `CurrentUser.id()` (404 if not yours). | 2–3 | done |
 | `ApiExceptionHandler.java` | `@RestControllerAdvice`: turns `NotFoundException` → 404, `ConflictException` → 409 and `ResponseStatusException` → its status, all with a small JSON body `{ "error": "…" }`, in one place instead of try/catch in every method. | 2 | done |
-| `CurrentUser.java` | Helper that reads the logged-in user's `issuer#sub` (the `id` attribute set in `Config.gitlabUserService`) so controllers can set and check `ownerId` / `customerId` / `courierId`. | 3 | to do |
+| `CurrentUser.java` | Interface with one method, `id()`: the logged-in user's `issuer#sub`. Controllers use it to set and check `ownerId` / `customerId` / `courierId`; tests pass a lambda such as `() -> "user-1"`. | 3 | done |
+| `GitLabCurrentUser.java` | The real `CurrentUser` (`@Component`): reads the `id` attribute that `Config.gitlabUserService` put on the logged-in user, via `SecurityContextHolder`. | 3 | done |
 
 ## 3. Configuration and build
 
 | File | What it's for | Lab | Status |
 |---|---|---|---|
-| `pom.xml` | `<java.version>25</java.version>` (not `maven.compiler.source/target`: the Spring Boot parent's default `release=17` would override them), Spring Boot 4.1.2, webmvc, springdoc. **Lab 2 (done):** `spring-boot-starter-test` (test scope). **Lab 3:** add `spring-boot-starter-security`, `spring-boot-starter-oauth2-client`. **Lab 4:** add `software.amazon.awssdk:s3` `2.57.8` (pinned, not managed by Spring Boot). | 2–4 | done (base) |
-| `src/main/resources/application.yml` | **Lab 3:** GitLab OIDC registration (`${GITLAB_CLIENT_ID}`, `${GITLAB_CLIENT_SECRET}`, issuer `https://gitlab.maastrichtuniversity.nl`, `user-name-attribute: sub`). **Lab 4:** `repositories.type: s3` and the S3 settings (`${S3_BUCKET}`, `${S3_ACCESS_KEY}`, `${S3_SECRET_KEY}`, endpoint, prefix). Never contains real secrets. | 3–4 | to do |
-| `.env.example` | Names of every env var the app needs, with empty values, so a teammate knows what to set. The real `.env` is gitignored. | 3 | to do |
+| `pom.xml` | `<java.version>25</java.version>` (not `maven.compiler.source/target`: the Spring Boot parent's default `release=17` would override them), Spring Boot 4.1.2, webmvc, springdoc. **Lab 2 (done):** `spring-boot-starter-test` (test scope). **Lab 3 (done):** `spring-boot-starter-security`, `spring-boot-starter-oauth2-client`. **Lab 4:** add `software.amazon.awssdk:s3` `2.57.8` (pinned, not managed by Spring Boot). | 2–4 | done (base) |
+| `src/main/resources/application.yaml` | **Lab 3 (done):** loads `.env` (`spring.config.import: optional:file:.env[.properties]`); GitLab OIDC registration (`${GITLAB_CLIENT_ID}`, `${GITLAB_CLIENT_SECRET}`, `scope: openid+profile+email` as in LC2, issuer `https://gitlab.maastrichtuniversity.nl`, `user-name-attribute: sub`). **Lab 4:** `repositories.type: s3` and the S3 settings (`${S3_BUCKET}`, `${S3_ACCESS_KEY}`, `${S3_SECRET_KEY}`, endpoint, prefix). Never contains real secrets. | 3–4 | in progress |
+| `.env.example` | Names of every env var the app needs, with empty values, so a teammate knows what to set. The real `.env` (gitignored) holds the GitLab Application id and secret from group `food-delivery-g13` → Settings → Applications; share them privately. | 3 | done |
 | `mvnw`, `mvnw.cmd`, `.mvn/wrapper/` | Maven wrapper (`mvn wrapper:wrapper`): builds with the same Maven version everywhere, including CI. Rubric: "reproducible codebase". | any | to do |
 | `README.md` | How to run locally, which env vars, link to DESIGN/ROADMAP. Update after Lab 3 and 4. | all | done (base) |
 
@@ -116,8 +119,8 @@ Needed because the CI pipeline must *build, test and deploy* (rubric).
 |---|---|---|---|
 | `Models/OrderTest.java` | `place(...)` computes the total and sets `PLACED`; the happy path ends `DELIVERED`; cancel after accept, a second claim, and pick-up without courier throw `ConflictException`. Plain JUnit, no Spring: fast. | 2 | done (5 tests) |
 | `Repositories/InMemoryOrderRepoTest.java` | Unknown id returns null; a claimed order leaves the claimable list; a second claim fails; **20 couriers claiming at the same moment on virtual threads: exactly one wins** (proves `update` is atomic). | 2 | done (4 tests) |
-| `Controllers/RestaurantControllerTest.java` | Calls the controller directly with in-memory repos (no Spring): new restaurant gets an id and starts closed; open restaurant appears in the open list; unknown id → `NotFoundException`; missing name → 400; sold-out item disappears from the menu. | 2 | done (5 tests) |
-| `Controllers/OrderControllerTest.java` | Same style: full process PLACED → DELIVERED; price comes from the menu, not the client; closed restaurant → `ConflictException`; quantity 0 → 400; no cancel after accept; no pick-up before ready; a claimed order leaves the claimable list. From Lab 3: 403 for wrong role (needs Spring: `@WithMockUser(roles=…)` / `oauth2Login()`). | 2–3 | done (7 tests) |
+| `Controllers/RestaurantControllerTest.java` | Calls the controller directly with in-memory repos (no Spring): new restaurant gets an id and starts closed; open restaurant appears in the open list; unknown id → `NotFoundException`; missing name → 400; sold-out item disappears from the menu; **the registering user becomes owner** (even if the body says otherwise); **another user can't open my restaurant**. | 2–3 | done (7 tests) |
+| `Controllers/OrderControllerTest.java` | Same style: full process PLACED → DELIVERED; price comes from the menu, not the client; closed restaurant → `ConflictException`; quantity 0 → 400; no cancel after accept; no pick-up before ready; a claimed order leaves the claimable list; **another restaurant can't accept, another customer can't see, another courier can't pick up** my order (404, via `asUser(...)`). Not covered: the 403 role check, which only runs inside Spring (would need `@SpringBootTest` + `@WithMockUser`); proven manually with a second account instead. | 2–3 | done (10 tests) |
 | `MainTest.java` | `@SpringBootTest` context loads (catches wiring mistakes like two repos for one interface, which matters once Lab 4 adds the S3 repos). | 2–4 | to do |
 
 Run all tests with `mvn clean test`. Use `clean`: VS Code compiles into the same `target/` folder, and a stale class file from it can cause a fake "Unresolved compilation problem".
@@ -151,7 +154,11 @@ Each milestone ends with something you can try in Swagger UI.
 - [x] **Lab 2d-1, order models:** `OrderStatus`, `OrderLine`, `Order` (+ `place` and lifecycle)
 - [x] **Lab 2d-2, order storage:** `IOrderRepo` (with `update(id, change)`) → `InMemoryOrderRepo` → `OrderTest`, `InMemoryOrderRepoTest`
 - [x] **Lab 2d-3, order endpoints:** `OrderController` (customer steps 7–9, restaurant steps 10–13, courier steps 14–17) + `OrderControllerTest`. **Lab 2 complete: 21 tests, merged to `main` (PR #2).**
-- [ ] **Lab 3:** GitLab group + subgroups + Application → `pom.xml` + `application.yml` → `Config.java` → `@PreAuthorize` everywhere → `CurrentUser` + ownership checks → test redirect/403/200 per role
+- [x] **Lab 3a, GitLab:** top-level group `food-delivery-g13`, subgroups `customer` / `restaurant` / `courier`, Application registered, `.env` + `.env.example`
+- [x] **Lab 3b, login:** `pom.xml` + `application.yaml` → `Config.java` (login + group → role mapping) → `/user` shows the three roles and the `issuer#sub` id
+- [x] **Lab 3c, roles:** URL rules + `Roles.java` annotations on every process step
+- [x] **Lab 3d, ownership:** `CurrentUser` / `GitLabCurrentUser` replace `DEV_USER`; owner checks; 26 tests
+- [ ] **Lab 3e, proof and cleanup:** 403 with an account missing a role (screenshot to `docs/evidence/`); remove/restrict `/user`; PR `feature/security` → `main`
 - [ ] **Lab 4:** verify conditional writes on MinIO → `S3Config` + `S3Store` → `S3RestaurantRepo`, `S3MenuItemRepo`, `S3OrderRepo` → `repositories.type: s3` as primary → restart test + two-copies test
 - [ ] **Later:** Maven wrapper → `Dockerfile` → `.gitlab-ci.yml` → `infra/*.tf` → deploy stage
 - [ ] **End:** report, final README, everyone can explain every file
