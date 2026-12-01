@@ -29,8 +29,8 @@ public class Config {
             .csrf(c -> c.disable())
             .oauth2Login(o -> o
                 .userInfoEndpoint(u -> u.userService(this::gitlabUserService)))
-            .authorizeHttpRequests(a -> a
-                .requestMatchers("/user").authenticated()
+                .authorizeHttpRequests(a -> a
+                .requestMatchers("/restaurants/**", "/orders/**", "/user").authenticated()
                 .anyRequest().permitAll());
         return http.build();
     }

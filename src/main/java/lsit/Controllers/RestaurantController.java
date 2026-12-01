@@ -21,6 +21,7 @@ import lsit.Models.Restaurant;
 import lsit.Models.Views;
 import lsit.Repositories.IMenuItemRepo;
 import lsit.Repositories.IRestaurantRepo;
+import lsit.Roles;
 
 @RestController  // spring send web req to this class and return values are turned into JSON automatically
 public class RestaurantController {
@@ -34,6 +35,7 @@ public class RestaurantController {
     }
 
     @JsonView(Views.Everyone.class)
+    @Roles.Restaurant
     @PostMapping("/restaurants") // post means create new resource, in this case a restaurant and requestbody spring turns the JSON sent by client into res object
     public Restaurant register(@RequestBody Restaurant r) {
         if (r.name == null || r.name.isBlank()) {
@@ -43,18 +45,21 @@ public class RestaurantController {
     }
     
     @JsonView(Views.Everyone.class)
+    @Roles.Restaurant
     @PostMapping("/restaurants/{id}/open")              // id in the path and PathVariable means spring takes id from url
     public Restaurant open(@PathVariable UUID id) {
         return orNotFound(restaurants.setOpen(id, true));
     }
     
     @JsonView(Views.Everyone.class)
+    @Roles.Restaurant
     @PostMapping("/restaurants/{id}/close")
     public Restaurant close(@PathVariable UUID id) {
         return orNotFound(restaurants.setOpen(id, false));
     }
     
     @JsonView(Views.Everyone.class)
+    @Roles.Customer
     @GetMapping("/restaurants")         
     public List<Restaurant> list(@RequestParam(defaultValue = "false") boolean open) {          // requestparam reads ?open=true from the url witout it default is false
         return restaurants.getAll().stream()
@@ -70,6 +75,7 @@ public class RestaurantController {
 
     // adding menu item
     @JsonView(Views.Everyone.class)
+    @Roles.Restaurant
     @PostMapping("/restaurants/{id}/menu")
     public MenuItem addMenuItem(@PathVariable UUID id, @RequestBody MenuItem item) {
         orNotFound(restaurants.getById(id));
@@ -80,6 +86,7 @@ public class RestaurantController {
 
     // changing price / availability
     @JsonView(Views.Everyone.class)
+    @Roles.Restaurant
     @PutMapping("/restaurants/{id}/menu/{itemId}")
     public MenuItem updateMenuItem(@PathVariable UUID id, @PathVariable UUID itemId, @RequestBody MenuItem item) {
         if (item.priceCents <= 0) {
@@ -94,6 +101,7 @@ public class RestaurantController {
 
     // view menu, only available items
     @JsonView(Views.Everyone.class)
+    @Roles.Customer
     @GetMapping("/restaurants/{id}/menu")
     public List<MenuItem> getMenu(@PathVariable UUID id) {
         orNotFound(restaurants.getById(id));

@@ -24,6 +24,7 @@ import lsit.Models.Views;
 import lsit.Repositories.IMenuItemRepo;
 import lsit.Repositories.IOrderRepo;
 import lsit.Repositories.IRestaurantRepo;
+import lsit.Roles;
 
 @RestController
 public class OrderController {
@@ -43,6 +44,7 @@ public class OrderController {
 
     // customer places an order; name and price are copied from the menu (snapshot)
     @JsonView(Views.Customer.class)
+    @Roles.Customer
     @PostMapping("/orders")
     public Order place(@RequestBody @JsonView(Views.Customer.class) Order request) {
         Restaurant r = restaurants.getById(request.restaurantId);
@@ -74,6 +76,7 @@ public class OrderController {
 
     // customer's own orders
     @JsonView(Views.Customer.class)
+    @Roles.Customer
     @GetMapping("/orders/mine")
     public List<Order> myOrders() {
         return orders.getByCustomer(DEV_USER);
@@ -81,6 +84,7 @@ public class OrderController {
 
     // one of the customer's own orders
     @JsonView(Views.Customer.class)
+    @Roles.Customer
     @GetMapping("/orders/{id}")
     public Order myOrder(@PathVariable UUID id) {
         return ownOrder(id);
@@ -88,6 +92,7 @@ public class OrderController {
 
     // customer cancels, only while PLACED (the Order itself enforces that)
     @JsonView(Views.Customer.class)
+    @Roles.Customer
     @PostMapping("/orders/{id}/cancel")
     public Order cancel(@PathVariable UUID id) {
         ownOrder(id);
@@ -103,6 +108,7 @@ public class OrderController {
 
     // the restaurant sees its active orders (placed, accepted, ready)
     @JsonView(Views.RestaurantOwner.class)
+    @Roles.Restaurant
     @GetMapping("/restaurants/{id}/orders")
     public List<Order> incoming(@PathVariable UUID id) {
         if (restaurants.getById(id) == null) throw new NotFoundException("restaurant not found");
@@ -111,6 +117,7 @@ public class OrderController {
 
     // restaurant accepts
     @JsonView(Views.RestaurantOwner.class)
+    @Roles.Restaurant
     @PostMapping("/orders/{id}/accept")
     public Order accept(@PathVariable UUID id) {
         restaurantOrder(id);
@@ -122,6 +129,7 @@ public class OrderController {
 
     // restaurant rejects with a reason
     @JsonView(Views.RestaurantOwner.class)
+    @Roles.Restaurant
     @PostMapping("/orders/{id}/reject")
     public Order reject(@PathVariable UUID id, @RequestBody RejectRequest body) {
         if (body == null || body.reason() == null || body.reason().isBlank()) {
@@ -133,6 +141,7 @@ public class OrderController {
 
     //  restaurant marks the food ready for pickup
     @JsonView(Views.RestaurantOwner.class)
+    @Roles.Restaurant
     @PostMapping("/orders/{id}/ready")
     public Order ready(@PathVariable UUID id) {
         restaurantOrder(id);
@@ -148,6 +157,7 @@ public class OrderController {
 
     // courier sees orders that are accepted or ready and have no courier yet
     @JsonView(Views.Courier.class)
+    @Roles.Courier
     @GetMapping("/orders/claimable")
     public List<Order> claimable() {
         return orders.getClaimable();
@@ -155,6 +165,7 @@ public class OrderController {
 
     // courier claims an order; only one courier can win (atomic update + Order.claim)
     @JsonView(Views.Courier.class)
+    @Roles.Courier
     @PostMapping("/orders/{id}/claim")
     public Order claim(@PathVariable UUID id) {
         if (orders.getById(id) == null) throw new NotFoundException("order not found");
@@ -163,6 +174,7 @@ public class OrderController {
 
     // the assigned courier picks up the food
     @JsonView(Views.Courier.class)
+    @Roles.Courier
     @PostMapping("/orders/{id}/pickup")
     public Order pickUp(@PathVariable UUID id) {
         courierOrder(id);
@@ -171,6 +183,7 @@ public class OrderController {
 
     // the assigned courier delivers
     @JsonView(Views.Courier.class)
+    @Roles.Courier
     @PostMapping("/orders/{id}/deliver")
     public Order deliver(@PathVariable UUID id) {
         courierOrder(id);
