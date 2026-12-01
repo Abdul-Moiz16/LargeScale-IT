@@ -21,10 +21,38 @@ import lsit.Repositories.InMemoryRestaurantRepo;
 class RestaurantControllerTest {
 
     private RestaurantController controller;
+    private InMemoryRestaurantRepo restaurants;
+    private InMemoryMenuItemRepo menu;
 
+    // fresh repos and a controller acting as user "owner-1" before each test
     @BeforeEach
     void setUp() {
-        controller = new RestaurantController(new InMemoryRestaurantRepo(), new InMemoryMenuItemRepo());
+        restaurants = new InMemoryRestaurantRepo();
+        menu = new InMemoryMenuItemRepo();
+        controller = new RestaurantController(restaurants, menu, () -> "owner-1");
+    }
+
+    @Test
+    void registeringUserBecomesOwner() {
+        Restaurant r = new Restaurant();
+        r.name = "Pizza Roma";
+        r.ownerId = "someone-else";          // client tries to cheat
+
+        Restaurant saved = controller.register(r);
+
+        assertEquals("owner-1", saved.ownerId);
+    }
+
+    @Test
+    void otherUserCannotOpenMyRestaurant() {
+        Restaurant r = new Restaurant();
+        r.name = "Pizza Roma";
+        Restaurant saved = controller.register(r);
+
+        RestaurantController stranger = new RestaurantController(restaurants, menu, () -> "someone-else");
+
+        assertThrows(NotFoundException.class, () -> stranger.open(saved.id));
+        assertFalse(restaurants.getById(saved.id).open);   // still closed
     }
 
     @Test

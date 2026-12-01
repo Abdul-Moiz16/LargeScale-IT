@@ -28,10 +28,12 @@ public class RestaurantController {
 
     private final IRestaurantRepo restaurants;
     private final IMenuItemRepo menu;
+    private final CurrentUser me;
     
-    public RestaurantController(IRestaurantRepo restaurants, IMenuItemRepo menu) {
+    public RestaurantController(IRestaurantRepo restaurants, IMenuItemRepo menu, CurrentUser me) {
         this.restaurants = restaurants;
         this.menu = menu;
+        this.me = me;
     }
 
     @JsonView(Views.Everyone.class)
@@ -41,6 +43,7 @@ public class RestaurantController {
         if (r.name == null || r.name.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Restaurant name is required");
         }
+        r.ownerId = me.id();    // the caller owns the restaurant; never taken from the request body
         return restaurants.create(r);
     }
     
@@ -48,14 +51,16 @@ public class RestaurantController {
     @Roles.Restaurant
     @PostMapping("/restaurants/{id}/open")              // id in the path and PathVariable means spring takes id from url
     public Restaurant open(@PathVariable UUID id) {
-        return orNotFound(restaurants.setOpen(id, true));
+        ownRestaurant(id);  // throws 404 if the restaurant doesn't exist or the caller doesn't own it
+        return restaurants.setOpen(id, true);
     }
     
     @JsonView(Views.Everyone.class)
     @Roles.Restaurant
     @PostMapping("/restaurants/{id}/close")
     public Restaurant close(@PathVariable UUID id) {
-        return orNotFound(restaurants.setOpen(id, false));
+        ownRestaurant(id);  // throws 404 if the restaurant doesn't exist or the caller doesn't own it
+        return restaurants.setOpen(id, false);
     }
     
     @JsonView(Views.Everyone.class)
@@ -78,7 +83,7 @@ public class RestaurantController {
     @Roles.Restaurant
     @PostMapping("/restaurants/{id}/menu")
     public MenuItem addMenuItem(@PathVariable UUID id, @RequestBody MenuItem item) {
-        orNotFound(restaurants.getById(id));
+        ownRestaurant(id);  // throws 404 if the restaurant doesn't exist or the caller doesn't own it
         validate(item);
         item.restaurantId = id;
         return menu.create(item);
@@ -89,6 +94,7 @@ public class RestaurantController {
     @Roles.Restaurant
     @PutMapping("/restaurants/{id}/menu/{itemId}")
     public MenuItem updateMenuItem(@PathVariable UUID id, @PathVariable UUID itemId, @RequestBody MenuItem item) {
+        ownRestaurant(id);  // throws 404 if the restaurant doesn't exist or the caller doesn't own it
         if (item.priceCents <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "price must be above zero");
         }
@@ -123,6 +129,13 @@ public class RestaurantController {
         if (r == null) {
             throw new NotFoundException("restaurant not found");
         }
+        return r;
+    }
+
+    // the restaurant if it exists AND the caller owns it; otherwise 404
+    private Restaurant ownRestaurant(UUID id) {
+        Restaurant r = restaurants.getById(id);
+        if (r == null || !me.id().equals(r.ownerId)) throw new NotFoundException("restaurant not found");
         return r;
     }
 }

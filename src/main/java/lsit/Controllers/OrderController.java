@@ -29,17 +29,16 @@ import lsit.Roles;
 @RestController
 public class OrderController {
 
-    // placeholder until Lab 3 login; then this becomes the real logged-in user's issuer#sub
-    private static final String DEV_USER = "dev-user";
-
     private final IOrderRepo orders;
     private final IRestaurantRepo restaurants;
     private final IMenuItemRepo menu;
+    private final CurrentUser me;
 
-    public OrderController(IOrderRepo orders, IRestaurantRepo restaurants, IMenuItemRepo menu) {
+    public OrderController(IOrderRepo orders, IRestaurantRepo restaurants, IMenuItemRepo menu, CurrentUser me) {
         this.orders = orders;
         this.restaurants = restaurants;
         this.menu = menu;
+        this.me = me;
     }
 
     // customer places an order; name and price are copied from the menu (snapshot)
@@ -67,7 +66,7 @@ public class OrderController {
             lines.add(line);
         }
 
-        return orders.create(Order.place(DEV_USER, r.id, lines, request.deliveryAddress));
+        return orders.create(Order.place(me.id(), r.id, lines, request.deliveryAddress));
     }
 
     private static ResponseStatusException badRequest(String message) {
@@ -79,7 +78,7 @@ public class OrderController {
     @Roles.Customer
     @GetMapping("/orders/mine")
     public List<Order> myOrders() {
-        return orders.getByCustomer(DEV_USER);
+        return orders.getByCustomer(me.id());
     }
 
     // one of the customer's own orders
@@ -102,7 +101,7 @@ public class OrderController {
     // the order if it exists AND belongs to the caller; otherwise 404 (don't reveal other people's orders)
     private Order ownOrder(UUID id) {
         Order o = orders.getById(id);
-        if (o == null || !o.customerId.equals(DEV_USER)) throw new NotFoundException("order not found");
+        if (o == null || !o.customerId.equals(me.id())) throw new NotFoundException("order not found");
         return o;
     }
 
@@ -111,7 +110,8 @@ public class OrderController {
     @Roles.Restaurant
     @GetMapping("/restaurants/{id}/orders")
     public List<Order> incoming(@PathVariable UUID id) {
-        if (restaurants.getById(id) == null) throw new NotFoundException("restaurant not found");
+        Restaurant r = restaurants.getById(id);
+        if (r == null || !me.id().equals(r.ownerId)) throw new NotFoundException("restaurant not found");
         return orders.getActiveByRestaurant(id);
     }
 
@@ -148,10 +148,12 @@ public class OrderController {
         return orders.update(id, Order::markReady);
     }
 
-    // the order if it exists also check that the caller owns its restaurant, else 404
+    // the order if it exists AND the caller owns its restaurant; otherwise 404
     private Order restaurantOrder(UUID id) {
         Order o = orders.getById(id);
         if (o == null) throw new NotFoundException("order not found");
+        Restaurant r = restaurants.getById(o.restaurantId);
+        if (r == null || !me.id().equals(r.ownerId)) throw new NotFoundException("order not found");
         return o;
     }
 
@@ -169,7 +171,7 @@ public class OrderController {
     @PostMapping("/orders/{id}/claim")
     public Order claim(@PathVariable UUID id) {
         if (orders.getById(id) == null) throw new NotFoundException("order not found");
-        return orders.update(id, o -> o.claim(DEV_USER));
+        return orders.update(id, o -> o.claim(me.id()));
     }
 
     // the assigned courier picks up the food
@@ -193,7 +195,7 @@ public class OrderController {
     // the order if it exists AND the caller is its courier; otherwise 404
     private Order courierOrder(UUID id) {
         Order o = orders.getById(id);
-        if (o == null || !DEV_USER.equals(o.courierId)) throw new NotFoundException("order not found");
+        if (o == null || !me.id().equals(o.courierId)) throw new NotFoundException("order not found");
         return o;
     }
 

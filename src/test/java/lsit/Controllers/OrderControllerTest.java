@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import lsit.Exceptions.ConflictException;
+import lsit.Exceptions.NotFoundException;
 import lsit.Models.Address;
 import lsit.Models.MenuItem;
 import lsit.Models.Order;
@@ -29,18 +30,23 @@ class OrderControllerTest {
 
     private OrderController controller;
     private IRestaurantRepo restaurants;
+    private IMenuItemRepo menu;
+    private InMemoryOrderRepo orders;
     private UUID restaurantId;
     private UUID itemId;
 
-    // fresh repos with one open restaurant and one menu item (Margherita, 9.50) before each test
+    // fresh repos with one open restaurant (owned by "user-1") and one menu item (Margherita, 9.50);
+    // the controller acts as "user-1", who plays all three roles, like our own GitLab accounts
     @BeforeEach
     void setUp() {
         restaurants = new InMemoryRestaurantRepo();
-        IMenuItemRepo menu = new InMemoryMenuItemRepo();
-        controller = new OrderController(new InMemoryOrderRepo(), restaurants, menu);
+        menu = new InMemoryMenuItemRepo();
+        orders = new InMemoryOrderRepo();
+        controller = new OrderController(orders, restaurants, menu, () -> "user-1");
 
         Restaurant r = new Restaurant();
         r.name = "Pizza Roma";
+        r.ownerId = "user-1";
         restaurantId = restaurants.create(r).id;
         restaurants.setOpen(restaurantId, true);
 
@@ -62,6 +68,33 @@ class OrderControllerTest {
         request.deliveryAddress = new Address();
         request.lines = List.of(line);
         return controller.place(request);
+    }
+
+    // helper: a second controller on the same repos, acting as a different logged-in user
+    private OrderController asUser(String userId) {
+        return new OrderController(orders, restaurants, menu, () -> userId);
+    }
+
+    @Test
+    void otherRestaurantCannotAcceptMyOrder() {
+        Order o = place(1, 950);
+        assertThrows(NotFoundException.class, () -> asUser("someone-else").accept(o.id));
+    }
+
+    @Test
+    void otherCustomerCannotSeeMyOrder() {
+        Order o = place(1, 950);
+        assertThrows(NotFoundException.class, () -> asUser("someone-else").myOrder(o.id));
+        assertTrue(asUser("someone-else").myOrders().isEmpty());
+    }
+
+    @Test
+    void otherCourierCannotDeliverMyClaimedOrder() {
+        Order o = place(1, 950);
+        controller.accept(o.id);
+        controller.claim(o.id);          // user-1 is the courier now
+        controller.ready(o.id);
+        assertThrows(NotFoundException.class, () -> asUser("someone-else").pickUp(o.id));
     }
 
     @Test
