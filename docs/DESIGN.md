@@ -253,7 +253,7 @@ All errors our code raises come back as `{"error": "..."}` (`ApiExceptionHandler
 
 | Layer | Where | Question | Failure |
 |---|---|---|---|
-| URL rule | `Config.java`: `/restaurants/**`, `/orders/**`, `/user` need login; `/` and Swagger UI stay open | logged in at all? | redirect to GitLab login |
+| URL rule | `Config.java`: `/restaurants/**` and `/orders/**` need login; `/` and Swagger UI stay open | logged in at all? | redirect to GitLab login |
 | Role | `@Roles.Customer` / `@Roles.Restaurant` / `@Roles.Courier` on each endpoint (`Roles.java`, each wraps a `@PreAuthorize("hasRole('food-delivery-g13/...')")`) | right role for this step? | 403 |
 | Ownership | helpers in the controllers: `ownRestaurant`, `ownOrder`, `restaurantOrder`, `courierOrder`, comparing with `CurrentUser.id()` | is it *yours*? | 404 |
 

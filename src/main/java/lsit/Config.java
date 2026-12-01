@@ -30,7 +30,7 @@ public class Config {
             .oauth2Login(o -> o
                 .userInfoEndpoint(u -> u.userService(this::gitlabUserService)))
                 .authorizeHttpRequests(a -> a
-                .requestMatchers("/restaurants/**", "/orders/**", "/user").authenticated()
+                .requestMatchers("/restaurants/**", "/orders/**").authenticated()
                 .anyRequest().permitAll());
         return http.build();
     }

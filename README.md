@@ -23,7 +23,7 @@ Roles come from GitLab: you get a role by being an **Owner** of the subgroup `fo
 ```bash
 mvn spring-boot:run
 ```
-1. Log in: open http://localhost:8080/user (redirects to GitLab and the university login).
+1. Log in: open http://localhost:8080/oauth2/authorization/gitlab (redirects to GitLab and the university login, then back to the app).
 2. Use the API in Swagger UI: http://localhost:8080/swagger-ui/index.html (it reuses your login).
 
 Data is kept in memory for now, so it is lost when the app stops.

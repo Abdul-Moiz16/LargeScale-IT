@@ -48,7 +48,7 @@ LargeScale-IT/
 | File | What it's for | Lab | Status |
 |---|---|---|---|
 | `Main.java` | Starts Spring Boot (`@SpringBootApplication`). Nothing else ever goes here. | 2 | done |
-| `Config.java` | Security: the filter chain (login via GitLab; `/restaurants/**`, `/orders/**`, `/user` need login, `/` and Swagger stay open; CSRF off as in LC2), and `gitlabUserService`, which turns owned GitLab groups into `ROLE_…` and builds the `issuer#sub` user id. Lambda style from Live Coding 2 section 5 (the old `.oauth2Login()` style doesn't compile on Spring Security 7). | 3 | done |
+| `Config.java` | Security: the filter chain (login via GitLab; `/restaurants/**` and `/orders/**` need login, `/` and Swagger stay open; CSRF off as in LC2), and `gitlabUserService`, which turns owned GitLab groups into `ROLE_…` and builds the `issuer#sub` user id. Lambda style from Live Coding 2 section 5 (the old `.oauth2Login()` style doesn't compile on Spring Security 7). | 3 | done |
 | `Roles.java` | Three annotations, `@Roles.Customer`, `@Roles.Restaurant`, `@Roles.Courier`, each wrapping `@PreAuthorize("hasRole('food-delivery-g13/...')")`. The GitLab group path appears only here. | 3 | done |
 | `S3Config.java` | Builds **one** `S3Client` bean (endpoint, credentials, path-style, region) from `application.yaml`, shared by all three S3 repos instead of each building its own. Only active when `repositories.type=s3`. | 4 | to do |
 
@@ -94,7 +94,7 @@ Every in-memory repo gets `@ConditionalOnProperty(name="repositories.type", havi
 
 | File | What it's for | Lab | Status |
 |---|---|---|---|
-| `HomeController.java` | `GET /` hello, plus the temporary Lab 3 debug endpoint `GET /user` (shows what GitLab sends). **Remove or restrict `/user` before merging Lab 3**: it exposes all user attributes. | 2/3 | done, `/user` to remove |
+| `HomeController.java` | `GET /` hello. The temporary Lab 3 debug endpoint `GET /user` (it showed everything GitLab sends about a user) was used to check the roles and id, then removed. | 2/3 | done |
 | `RestaurantController.java` | Steps 1–6: register restaurant, open/close, add menu item, change price/availability, browse open restaurants, view menu (available items only). Input validation → 400; every method has `@JsonView(Views.Everyone.class)`. | 2 | done |
 | `OrderController.java` | Steps 7–17: place, track, cancel, see incoming (`GET /restaurants/{id}/orders` lives here because it needs the order repo), accept, reject, ready, claimable, claim, pick up, deliver. Each step = one method that calls `orders.update(id, o -> o.<lifecycleMethod>())`, with the role's view (`Customer` / `RestaurantOwner` / `Courier`). Placing an order copies name and price from the menu. Each endpoint carries its role annotation; the ownership helpers `ownOrder` / `restaurantOrder` / `courierOrder` compare with `CurrentUser.id()` (404 if not yours). | 2–3 | done |
 | `ApiExceptionHandler.java` | `@RestControllerAdvice`: turns `NotFoundException` → 404, `ConflictException` → 409 and `ResponseStatusException` → its status, all with a small JSON body `{ "error": "…" }`, in one place instead of try/catch in every method. | 2 | done |
@@ -155,10 +155,11 @@ Each milestone ends with something you can try in Swagger UI.
 - [x] **Lab 2d-2, order storage:** `IOrderRepo` (with `update(id, change)`) → `InMemoryOrderRepo` → `OrderTest`, `InMemoryOrderRepoTest`
 - [x] **Lab 2d-3, order endpoints:** `OrderController` (customer steps 7–9, restaurant steps 10–13, courier steps 14–17) + `OrderControllerTest`. **Lab 2 complete: 21 tests, merged to `main` (PR #2).**
 - [x] **Lab 3a, GitLab:** top-level group `food-delivery-g13`, subgroups `customer` / `restaurant` / `courier`, Application registered, `.env` + `.env.example`
-- [x] **Lab 3b, login:** `pom.xml` + `application.yaml` → `Config.java` (login + group → role mapping) → `/user` shows the three roles and the `issuer#sub` id
+- [x] **Lab 3b, login:** `pom.xml` + `application.yaml` → `Config.java` (login + group → role mapping) → a temporary `/user` page showed the three roles and the `issuer#sub` id (removed afterwards)
 - [x] **Lab 3c, roles:** URL rules + `Roles.java` annotations on every process step
 - [x] **Lab 3d, ownership:** `CurrentUser` / `GitLabCurrentUser` replace `DEV_USER`; owner checks; 26 tests
-- [ ] **Lab 3e, proof and cleanup:** 403 with an account missing a role (screenshot to `docs/evidence/`); remove/restrict `/user`; PR `feature/security` → `main`
+- [x] **Lab 3e, cleanup:** `/user` debug endpoint removed
+- [ ] **Lab 3f, proof and merge:** 403 with an account missing a role (screenshot to `docs/evidence/`); PR `feature/security` → `main`
 - [ ] **Lab 4:** verify conditional writes on MinIO → `S3Config` + `S3Store` → `S3RestaurantRepo`, `S3MenuItemRepo`, `S3OrderRepo` → `repositories.type: s3` as primary → restart test + two-copies test
 - [ ] **Later:** Maven wrapper → `Dockerfile` → `.gitlab-ci.yml` → `infra/*.tf` → deploy stage
 - [ ] **End:** report, final README, everyone can explain every file
