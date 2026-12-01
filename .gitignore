@@ -12,5 +12,8 @@ target/
 application-local.yml
 
 
+# Course material (PDFs, rubric): kept locally, not in Git
+course-docs/
+
 # OS
 .DS_Store
