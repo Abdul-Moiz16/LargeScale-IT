@@ -1,0 +1,16 @@
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  security:
+    oauth2:
+      client:
+        registration:
+          gitlab:
+            client-id: ${GITLAB_CLIENT_ID}
+            client-secret: ${GITLAB_CLIENT_SECRET}
+            scope: openid+profile+email
+            authorization-grant-type: authorization_code
+        provider:
+          gitlab:
+            issuer-uri: https://gitlab.maastrichtuniversity.nl
+            user-name-attribute: sub
