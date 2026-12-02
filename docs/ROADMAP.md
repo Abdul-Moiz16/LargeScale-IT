@@ -141,7 +141,7 @@ Run all tests with `mvn clean test`. Use `clean`: VS Code compiles into the same
 | File | What it's for | Status |
 |---|---|---|
 | `docs/DESIGN.md` §11 | Decision log: add a row whenever you make a choice. This is the raw material for the 45-point report. | ongoing |
-| `docs/evidence/` | Screenshots as you go: login redirect, 403 for wrong role, data surviving a restart, two app copies on one bucket, green pipeline. | to do |
+| `docs/evidence/` | Screenshots as you go. So far: `lab3-403.png` (missing role → 403), `lab4-restart-before.png` / `lab4-restart-after.png` (order survives a restart), `lab4-two-copies-claimable.png`, `lab4-claim-200.png`, `lab4-claim-409.png` (copy on 8080 claims, copy on 8081 sees it and gets 409). Still to come: green pipeline. | in progress |
 | Report (5–10 pages) | Sections from the rubric: Business Process · Flow & API Mapping · Identity Management · Persistence · Automation & IaC. Focus on *why* and trade-offs, not description. | to do end |
 
 ## 7. Build order
@@ -160,12 +160,13 @@ Each milestone ends with something you can try in Swagger UI.
 - [x] **Lab 3c, roles:** URL rules + `Roles.java` annotations on every process step
 - [x] **Lab 3d, ownership:** `CurrentUser` / `GitLabCurrentUser` replace `DEV_USER`; owner checks; 26 tests
 - [x] **Lab 3e, cleanup:** `/user` debug endpoint removed
-- [ ] **Lab 3f, proof and merge:** 403 with an account missing a role (screenshot to `docs/evidence/`); PR `feature/security` → `main`
+- [x] **Lab 3f, proof:** 403 with an account missing a role (`docs/evidence/lab3-403.png`); lab 3 code is on `main`
 - [x] **Lab 4a, setup:** `pom.xml` + `application.yaml` + `.env.example` → `S3Config` + `S3Store` → `@ConditionalOnProperty` on the in-memory repos
 - [x] **Lab 4b, restaurants and menu:** `S3RestaurantRepo` (+ `getOpen`), `S3MenuItemRepo`
 - [x] **Lab 4c, orders:** `S3OrderRepo` + `FakeS3Client` + `S3OrderRepoTest`
 - [x] **Lab 4d, primary:** `repositories.type` defaults to `s3`; `MainTest`; 38 tests
-- [ ] **Lab 4e, proof:** verify conditional writes on the real S3 service (MinIO) → restart test + two-copies test (screenshots to `docs/evidence/`) → merge request `feature/s3` → `main`
+- [x] **Lab 4e, proof:** conditional writes verified on MinIO play; restart test and two-copies test passed (screenshots in `docs/evidence/`)
+- [ ] **Lab 4f, merge:** merge request `feature/s3` → `main`
 - [ ] **Later:** Maven wrapper → `Dockerfile` → `.gitlab-ci.yml` → `infra/*.tf` → deploy stage
 - [ ] **End:** report, final README, everyone can explain every file
 
