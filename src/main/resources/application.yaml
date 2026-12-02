@@ -14,3 +14,17 @@ spring:
           gitlab:
             issuer-uri: https://gitlab.maastrichtuniversity.nl
             user-name-attribute: sub
+
+# which storage the repositories use: inmemory or s3
+repositories:
+  type: ${REPOSITORIES_TYPE:inmemory}
+
+# s3 settings, only read when repositories.type is s3
+# the real values come from env vars or the .env file, never from git
+s3:
+  endpoint: ${S3_ENDPOINT}
+  region: ${S3_REGION:us-east-1}
+  bucket: ${S3_BUCKET}
+  access-key: ${S3_ACCESS_KEY}
+  secret-key: ${S3_SECRET_KEY}
+  prefix: ${S3_PREFIX:food/}

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 
 import lsit.Models.MenuItem;
@@ -14,6 +15,7 @@ import lsit.Models.MenuItem;
  * is lost on restart and not shared between app copies. Replaced by S3 in Lab 4.
  */
 @Repository
+@ConditionalOnProperty(name = "repositories.type", havingValue = "inmemory", matchIfMissing = true)
 public class InMemoryMenuItemRepo implements IMenuItemRepo {
 
     private final ConcurrentHashMap<UUID, MenuItem> items = new ConcurrentHashMap<>();

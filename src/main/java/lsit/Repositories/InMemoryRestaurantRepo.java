@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 
 import lsit.Models.Restaurant;
@@ -15,6 +16,7 @@ import lsit.Models.Restaurant;
  * restart and not shared between app copies. Replaced by S3 in Lab 4.
  */
 @Repository
+@ConditionalOnProperty(name = "repositories.type", havingValue = "inmemory", matchIfMissing = true)
 public class InMemoryRestaurantRepo implements IRestaurantRepo {
 
     private final ConcurrentHashMap<UUID, Restaurant> restaurants = new ConcurrentHashMap<>();

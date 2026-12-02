@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 
 import lsit.Models.Order;
@@ -18,6 +19,7 @@ import lsit.Models.OrderStatus;
  * Data is lost on restart; replaced by S3 in Lab 4.
  */
 @Repository
+@ConditionalOnProperty(name = "repositories.type", havingValue = "inmemory", matchIfMissing = true)
 public class InMemoryOrderRepo implements IOrderRepo {
 
     private static final Set<OrderStatus> ACTIVE =

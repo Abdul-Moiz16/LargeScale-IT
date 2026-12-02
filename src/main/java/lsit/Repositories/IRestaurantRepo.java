@@ -4,12 +4,8 @@ import java.util.List;
 import java.util.UUID;
 import lsit.Models.Restaurant;
 
-/**
- * Controllers depend only on this interface, never on how
- * restaurants are stored. This repo enforces consistency, it
- * generates ids and only allow chnages the business process permits. 
- */
-
+// controllers only use this interface, they never know how restaurants are stored
+// the repo keeps the data consistent, it makes the ids and only allows changes the process permits
 public interface IRestaurantRepo {
     Restaurant create(Restaurant r);            // stores new restaurant
     Restaurant getById(UUID id);                // retrieves restaurant by id
