@@ -299,7 +299,7 @@ Views apply to the REST API only. The stored JSON (§9) is written with a plain 
 
 ## 9. Persistence: S3 object storage
 
-Following Live Coding 3: each repository interface gets an in-memory and an S3 implementation, selected with `@ConditionalOnProperty`. The S3 repositories share one bucket and write each other's index keys, so they are **coupled**. Following LC3's design note, they read one common switch, `repositories.type: s3 | inmemory` (default `inmemory`), not one switch each. Bucket, credentials and endpoint come from environment variables (`${S3_BUCKET}`, `${S3_ACCESS_KEY}`, `${S3_SECRET_KEY}`, `${S3_ENDPOINT}`) and are never committed.
+Following Live Coding 3: each repository interface gets an in-memory and an S3 implementation, selected with `@ConditionalOnProperty`. The S3 repositories share one bucket and write each other's index keys, so they are **coupled**. Following LC3's design note, they read one common switch, `repositories.type: s3 | inmemory` (default `s3` since Lab 4, set with `REPOSITORIES_TYPE`), not one switch each. Bucket, credentials and endpoint come from environment variables (`${S3_BUCKET}`, `${S3_ACCESS_KEY}`, `${S3_SECRET_KEY}`, `${S3_ENDPOINT}`) and are never committed.
 
 ### Serialization
 - One JSON object per aggregate instance (Jackson `ObjectMapper`). Value objects (`OrderLine`, `Address`) are embedded, never stored separately.
@@ -413,3 +413,11 @@ See [ROADMAP.md](ROADMAP.md) for every file, its purpose and its status.
 | 2026-12-01 | `CurrentUser` interface + `GitLabCurrentUser` component | Controllers don't depend on Spring Security directly; unit tests pass `() -> "user-1"` instead of logging in |
 | 2026-12-01 | CSRF protection disabled | Demo shortcut from LC2 so Swagger POSTs work without tokens; with browser session cookies a real system should keep it on. Out of scope per course (no production hardening) |
 | 2026-12-01 | Login session kept in the app (Spring's default HTTP session) | Simplest for now; means N app copies need sticky sessions or a shared session store (see §8). To decide when deploying |
+| 2026-12-02 | One shared `S3Client` (`S3Config`) and one helper `S3Store` for all S3 repos | LC3 builds a client per repo; one client reuses connections, and the JSON, ETag and marker code is written once |
+| 2026-12-02 | `repositories.type` defaults to `s3`; `inmemory` stays available | Lab 4 asks for the persistent repo as primary; in-memory is still handy for a quick local run without a bucket |
+| 2026-12-02 | `IRestaurantRepo.getOpen()` added | Filtering `getAll()` in the controller would read every restaurant from S3 and leave the open markers unused |
+| 2026-12-02 | Restaurant open/close and menu updates are plain writes, not conditional | Only the owner changes them, so races are very unlikely; the worst case is an open restaurant missing from the list until it is toggled again. Orders, where couriers really race, use `If-Match` |
+| 2026-12-02 | `update` retries 5 times on a rejected write, then 409 | One retry already settles a race between couriers (the loser re-reads and sees the claim); the limit stops a hot order from looping forever |
+| 2026-12-02 | Readers skip stale markers but never delete them | A marker may belong to a write that is still running; deleting it could hide a new order |
+| 2026-12-02 | Jackson 3 mapper in `S3Store` with ISO dates and unknown fields ignored | Spring Boot 4 ships Jackson 3; readable dates in the bucket; JSON written by an older app version still loads |
+| 2026-12-02 | S3 tests run against `FakeS3Client`, not a real bucket | Tests stay fast and need no secrets or network, so CI can run them; the fake follows S3's 412 rule. Real S3 behaviour is checked by hand (restart and two-copies tests) |

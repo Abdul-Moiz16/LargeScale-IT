@@ -11,7 +11,7 @@ LargeScale-IT/
 ├── pom.xml                          [done] build + dependencies incl. test lib (grows in Lab 3 and 4)
 ├── README.md                        [done] how to run (env vars added later)
 ├── .gitignore                       [done]
-├── .env.example                     [done] list of required env vars, no values
+├── .env.example                     [done] list of required env vars (GitLab + S3), no secrets
 ├── mvnw, mvnw.cmd, .mvn/            [to do] Maven wrapper (reproducible builds)
 ├── Dockerfile                       [later] multi-stage container build
 ├── .dockerignore                    [later]
@@ -31,13 +31,13 @@ LargeScale-IT/
     │   │   ├── Main.java            [done]
     │   │   ├── Config.java          [done] Lab 3: security + GitLab role mapping
     │   │   ├── Roles.java           [done] Lab 3: @Roles.Customer / Restaurant / Courier
-    │   │   ├── S3Config.java        [to do] Lab 4: shared S3 client
+    │   │   ├── S3Config.java        [done] Lab 4: shared S3 client
     │   │   ├── Models/              [done] business entities (core)
     │   │   ├── Exceptions/          [done] NotFound / Conflict
-    │   │   ├── Repositories/        [done] interfaces + in-memory (S3 versions: Lab 4)
+    │   │   ├── Repositories/        [done] interfaces + in-memory + S3 versions
     │   │   └── Controllers/         [done] all 17 process steps, role + ownership checks
     │   └── resources/
-    │       └── application.yaml     [in progress] Lab 3 login settings done; Lab 4 S3 settings to do
+    │       └── application.yaml     [done] Lab 3 login settings + Lab 4 S3 settings
     └── test/java/lsit/              [done] 26 tests (needed for the CI test stage)
 ```
 
@@ -50,7 +50,7 @@ LargeScale-IT/
 | `Main.java` | Starts Spring Boot (`@SpringBootApplication`). Nothing else ever goes here. | 2 | done |
 | `Config.java` | Security: the filter chain (login via GitLab; `/restaurants/**` and `/orders/**` need login, `/` and Swagger stay open; CSRF off as in LC2), and `gitlabUserService`, which turns owned GitLab groups into `ROLE_…` and builds the `issuer#sub` user id. Lambda style from Live Coding 2 section 5 (the old `.oauth2Login()` style doesn't compile on Spring Security 7). | 3 | done |
 | `Roles.java` | Three annotations, `@Roles.Customer`, `@Roles.Restaurant`, `@Roles.Courier`, each wrapping `@PreAuthorize("hasRole('food-delivery-g13/...')")`. The GitLab group path appears only here. | 3 | done |
-| `S3Config.java` | Builds **one** `S3Client` bean (endpoint, credentials, path-style, region) from `application.yaml`, shared by all three S3 repos instead of each building its own. Only active when `repositories.type=s3`. | 4 | to do |
+| `S3Config.java` | Builds **one** `S3Client` bean (endpoint, credentials, path-style, region) from `application.yaml`, shared by all three S3 repos instead of each building its own. Only active when `repositories.type=s3`. | 4 | done |
 
 ### `Models/`: the business entities (core, depends on nothing)
 
@@ -77,18 +77,18 @@ Input errors (missing name, quantity < 1) use Spring's `ResponseStatusException(
 
 | File | What it's for | Lab | Status |
 |---|---|---|---|
-| `IRestaurantRepo.java` | `create`, `getById`, `getAll`, `setOpen`. | 2 | done |
+| `IRestaurantRepo.java` | `create`, `getById`, `getAll`, `getOpen` (Lab 4: so the S3 version answers `?open=true` from the open markers instead of reading every restaurant), `setOpen`. | 2–4 | done |
 | `InMemoryRestaurantRepo.java` | `ConcurrentHashMap` implementation. Generates ids, starts restaurants closed. | 2 | done |
 | `IMenuItemRepo.java` | `create`, `getById(restaurantId, itemId)` (null if missing or another restaurant's), `getByRestaurant(restaurantId)`, `update(item)` (price/availability only). | 2 | done |
 | `InMemoryMenuItemRepo.java` | In-memory implementation of the above. New items start available. | 2 | done |
 | `IOrderRepo.java` | `create`, `getById`, `getByCustomer(customerId)`, `getActiveByRestaurant(restaurantId)` (PLACED / ACCEPTED / READY_FOR_PICKUP), `getClaimable()`, and `update(UUID id, Consumer<Order> change)`: the controller passes the change (e.g. `o -> o.claim(courierId)`) and the repo applies it atomically. This one contract hides the concurrency mechanism, so the S3 version can implement it with ETag + `If-Match`. | 2 | done |
 | `InMemoryOrderRepo.java` | In-memory implementation. `update` is `orders.computeIfPresent(id, (k, o) -> { change.accept(o); return o; })`, which runs the change while holding that one order, so two simultaneous claims are handled one after the other. | 2 | done |
-| `S3Store.java` | Small shared helper for the S3 repos: read JSON + ETag, write JSON (optionally with `If-Match` / `If-None-Match`), list keys under a prefix, put/delete empty marker objects, hash user ids. Avoids writing the same S3 code three times. | 4 | to do |
-| `S3RestaurantRepo.java` | `restaurants/<rid>` + `index/open-restaurants/<rid>` markers. | 4 | to do |
-| `S3MenuItemRepo.java` | `menu-items/<rid>/<itemId>`. | 4 | to do |
-| `S3OrderRepo.java` | `orders/<oid>` + `index/customer-orders/…`, `index/restaurant-active/…`, `index/claimable/…` markers; marker order from DESIGN.md §9. `update(id, change)` = read with ETag → apply change → write with `If-Match`; on a rejected write, re-read and retry a few times. The hardest file in the project. | 4 | to do |
+| `S3Store.java` | Small shared helper for the S3 repos: read JSON + ETag, write JSON (optionally with `If-Match` / `If-None-Match`), list keys under a prefix, put/delete empty marker objects, hash user ids. Avoids writing the same S3 code three times. Creates the bucket at startup if missing. Uses Jackson 3 (`tools.jackson`, the version Spring Boot 4 ships) with dates as ISO text. A rejected conditional write (412, or 409 on some S3 services) returns `false`; every other S3 error is thrown on. | 4 | done |
+| `S3RestaurantRepo.java` | `restaurants/<rid>` + `index/open-restaurants/<rid>` markers (added before opening, removed after closing). `getOpen` re-checks every restaurant behind a marker. | 4 | done |
+| `S3MenuItemRepo.java` | `menu-items/<rid>/<itemId>`. The restaurant id in the key makes another restaurant's item simply not found. | 4 | done |
+| `S3OrderRepo.java` | `orders/<oid>` + `index/customer-orders/…`, `index/restaurant-active/…`, `index/claimable/…` markers; marker order from DESIGN.md §9. `update(id, change)` = read with ETag → apply change → write with `If-Match`; on a rejected write, re-read and retry (5 tries, then 409). Readers re-check status and owner and skip stale markers. The hardest file in the project. | 4 | done |
 
-Every in-memory repo gets `@ConditionalOnProperty(name="repositories.type", havingValue="inmemory", matchIfMissing=true)` and every S3 repo `havingValue="s3"` (Lab 4). Until then, plain `@Repository` is enough.
+Every in-memory repo gets `@ConditionalOnProperty(name="repositories.type", havingValue="inmemory", matchIfMissing=true)` and every S3 repo `havingValue="s3"`. Since Lab 4 `application.yaml` sets the type to `s3` unless `REPOSITORIES_TYPE` says otherwise, so `matchIfMissing` only matters when the yaml is not loaded at all.
 
 ### `Controllers/`: the REST endpoints (outer layer)
 
@@ -105,9 +105,9 @@ Every in-memory repo gets `@ConditionalOnProperty(name="repositories.type", havi
 
 | File | What it's for | Lab | Status |
 |---|---|---|---|
-| `pom.xml` | `<java.version>25</java.version>` (not `maven.compiler.source/target`: the Spring Boot parent's default `release=17` would override them), Spring Boot 4.1.2, webmvc, springdoc. **Lab 2 (done):** `spring-boot-starter-test` (test scope). **Lab 3 (done):** `spring-boot-starter-security`, `spring-boot-starter-oauth2-client`. **Lab 4:** add `software.amazon.awssdk:s3` `2.57.8` (pinned, not managed by Spring Boot). | 2–4 | done (base) |
-| `src/main/resources/application.yaml` | **Lab 3 (done):** loads `.env` (`spring.config.import: optional:file:.env[.properties]`); GitLab OIDC registration (`${GITLAB_CLIENT_ID}`, `${GITLAB_CLIENT_SECRET}`, `scope: openid+profile+email` as in LC2, issuer `https://gitlab.maastrichtuniversity.nl`, `user-name-attribute: sub`). **Lab 4:** `repositories.type: s3` and the S3 settings (`${S3_BUCKET}`, `${S3_ACCESS_KEY}`, `${S3_SECRET_KEY}`, endpoint, prefix). Never contains real secrets. | 3–4 | in progress |
-| `.env.example` | Names of every env var the app needs, with empty values, so a teammate knows what to set. The real `.env` (gitignored) holds the GitLab Application id and secret from group `food-delivery-g13` → Settings → Applications; share them privately. | 3 | done |
+| `pom.xml` | `<java.version>25</java.version>` (not `maven.compiler.source/target`: the Spring Boot parent's default `release=17` would override them), Spring Boot 4.1.2, webmvc, springdoc. **Lab 2 (done):** `spring-boot-starter-test` (test scope). **Lab 3 (done):** `spring-boot-starter-security`, `spring-boot-starter-oauth2-client`. **Lab 4 (done):** `software.amazon.awssdk:s3` `2.57.8` (pinned, not managed by Spring Boot). | 2–4 | done |
+| `src/main/resources/application.yaml` | **Lab 3 (done):** loads `.env` (`spring.config.import: optional:file:.env[.properties]`); GitLab OIDC registration (`${GITLAB_CLIENT_ID}`, `${GITLAB_CLIENT_SECRET}`, `scope: openid+profile+email` as in LC2, issuer `https://gitlab.maastrichtuniversity.nl`, `user-name-attribute: sub`). **Lab 4 (done):** `repositories.type: ${REPOSITORIES_TYPE:s3}` and the S3 settings (`${S3_ENDPOINT}`, `${S3_REGION:us-east-1}`, `${S3_BUCKET}`, `${S3_ACCESS_KEY}`, `${S3_SECRET_KEY}`, `${S3_PREFIX:food/}`). Never contains real secrets. | 3–4 | done |
+| `.env.example` | Names of every env var the app needs, with empty values, so a teammate knows what to set. The real `.env` (gitignored) holds the GitLab Application id and secret from group `food-delivery-g13` → Settings → Applications; share them privately. Lab 4 added the S3 names, with safe defaults for type, region and prefix. | 3–4 | done |
 | `mvnw`, `mvnw.cmd`, `.mvn/wrapper/` | Maven wrapper (`mvn wrapper:wrapper`): builds with the same Maven version everywhere, including CI. Rubric: "reproducible codebase". | any | to do |
 | `README.md` | How to run locally, which env vars, link to DESIGN/ROADMAP. Update after Lab 3 and 4. | all | done (base) |
 
@@ -121,7 +121,8 @@ Needed because the CI pipeline must *build, test and deploy* (rubric).
 | `Repositories/InMemoryOrderRepoTest.java` | Unknown id returns null; a claimed order leaves the claimable list; a second claim fails; **20 couriers claiming at the same moment on virtual threads: exactly one wins** (proves `update` is atomic). | 2 | done (4 tests) |
 | `Controllers/RestaurantControllerTest.java` | Calls the controller directly with in-memory repos (no Spring): new restaurant gets an id and starts closed; open restaurant appears in the open list; unknown id → `NotFoundException`; missing name → 400; sold-out item disappears from the menu; **the registering user becomes owner** (even if the body says otherwise); **another user can't open my restaurant**. | 2–3 | done (7 tests) |
 | `Controllers/OrderControllerTest.java` | Same style: full process PLACED → DELIVERED; price comes from the menu, not the client; closed restaurant → `ConflictException`; quantity 0 → 400; no cancel after accept; no pick-up before ready; a claimed order leaves the claimable list; **another restaurant can't accept, another customer can't see, another courier can't pick up** my order (404, via `asUser(...)`). Not covered: the 403 role check, which only runs inside Spring (would need `@SpringBootTest` + `@WithMockUser`); proven manually with a second account instead. | 2–3 | done (10 tests) |
-| `MainTest.java` | `@SpringBootTest` context loads (catches wiring mistakes like two repos for one interface, which matters once Lab 4 adds the S3 repos). | 2–4 | to do |
+| `Repositories/S3OrderRepoTest.java` | The same checks as `InMemoryOrderRepoTest`, against `S3OrderRepo` on `FakeS3Client` (an in-memory S3 that answers 412 when `If-Match` / `If-None-Match` fail, like real S3). Plus: JSON round trip, markers added and removed at the right steps, customer id hashed in keys, stale marker skipped, a second app copy sees the same orders, **20 couriers on 20 app copies: exactly one wins**. Without the `If-Match` check this test fails with 9 winners. | 4 | done (10 tests) |
+| `MainTest.java` | `@SpringBootTest` starts the whole app twice, once per `repositories.type`, and checks each repo interface gets exactly the right implementation (catches two repos for one interface, or none). Uses a fake GitLab registration (no network, no secret) and, for S3, `@TestBean` swaps in `FakeS3Client`. | 2–4 | done (2 tests) |
 
 Run all tests with `mvn clean test`. Use `clean`: VS Code compiles into the same `target/` folder, and a stale class file from it can cause a fake "Unresolved compilation problem".
 
@@ -160,7 +161,11 @@ Each milestone ends with something you can try in Swagger UI.
 - [x] **Lab 3d, ownership:** `CurrentUser` / `GitLabCurrentUser` replace `DEV_USER`; owner checks; 26 tests
 - [x] **Lab 3e, cleanup:** `/user` debug endpoint removed
 - [ ] **Lab 3f, proof and merge:** 403 with an account missing a role (screenshot to `docs/evidence/`); PR `feature/security` → `main`
-- [ ] **Lab 4:** verify conditional writes on MinIO → `S3Config` + `S3Store` → `S3RestaurantRepo`, `S3MenuItemRepo`, `S3OrderRepo` → `repositories.type: s3` as primary → restart test + two-copies test
+- [x] **Lab 4a, setup:** `pom.xml` + `application.yaml` + `.env.example` → `S3Config` + `S3Store` → `@ConditionalOnProperty` on the in-memory repos
+- [x] **Lab 4b, restaurants and menu:** `S3RestaurantRepo` (+ `getOpen`), `S3MenuItemRepo`
+- [x] **Lab 4c, orders:** `S3OrderRepo` + `FakeS3Client` + `S3OrderRepoTest`
+- [x] **Lab 4d, primary:** `repositories.type` defaults to `s3`; `MainTest`; 38 tests
+- [ ] **Lab 4e, proof:** verify conditional writes on the real S3 service (MinIO) → restart test + two-copies test (screenshots to `docs/evidence/`) → merge request `feature/s3` → `main`
 - [ ] **Later:** Maven wrapper → `Dockerfile` → `.gitlab-ci.yml` → `infra/*.tf` → deploy stage
 - [ ] **End:** report, final README, everyone can explain every file
 

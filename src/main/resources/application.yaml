@@ -15,9 +15,9 @@ spring:
             issuer-uri: https://gitlab.maastrichtuniversity.nl
             user-name-attribute: sub
 
-# which storage the repositories use: inmemory or s3
+# which storage the repositories use: s3 (the default, data survives a restart) or inmemory (for quick local tries)
 repositories:
-  type: ${REPOSITORIES_TYPE:inmemory}
+  type: ${REPOSITORIES_TYPE:s3}
 
 # s3 settings, only read when repositories.type is s3
 # the real values come from env vars or the .env file, never from git

@@ -29,7 +29,7 @@ import software.amazon.awssdk.services.s3.model.S3Object;
 // a tiny s3 that keeps objects in a map, so the s3 repositories can be tested without a real bucket
 // it only does what S3Store uses: get, put with if match and if none match, list, delete and head bucket
 // every write gets a new etag, and a conditional put that does not hold fails with 412 like real s3
-class FakeS3Client implements S3Client {
+public class FakeS3Client implements S3Client {
 
     private record StoredObject(byte[] bytes, String etag) {}
 
