@@ -41,6 +41,13 @@ public class InMemoryRestaurantRepo implements IRestaurantRepo {
     }
 
     @Override
+    public List<Restaurant> getOpen() {
+        return restaurants.values().stream()
+                .filter(r -> r.open)
+                .toList();
+    }
+
+    @Override
     public Restaurant setOpen(UUID id, boolean open) {
         Restaurant r = restaurants.get(id);
         if (r == null) return null;

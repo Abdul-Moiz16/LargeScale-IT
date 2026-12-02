@@ -67,9 +67,8 @@ public class RestaurantController {
     @Roles.Customer
     @GetMapping("/restaurants")         
     public List<Restaurant> list(@RequestParam(defaultValue = "false") boolean open) {          // requestparam reads ?open=true from the url witout it default is false
-        return restaurants.getAll().stream()
-                .filter(r -> !open || r.open)
-                .toList();
+        // the open list comes straight from the repo, so on s3 it only reads the open restaurants
+        return open ? restaurants.getOpen() : restaurants.getAll();
     }
     
     @JsonView(Views.Everyone.class)

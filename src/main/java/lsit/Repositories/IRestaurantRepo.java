@@ -10,5 +10,6 @@ public interface IRestaurantRepo {
     Restaurant create(Restaurant r);            // stores new restaurant
     Restaurant getById(UUID id);                // retrieves restaurant by id
     List<Restaurant> getAll();                  // retrieves all restaurants
+    List<Restaurant> getOpen();                 // retrieves only the open restaurants
     Restaurant setOpen(UUID id, boolean open);  // sets restaurant open status
 }
