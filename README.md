@@ -5,6 +5,8 @@ Group project for *Large Scale IT and Cloud Computing* (BCS3239), Maastricht Uni
 ## Design
 - Process, roles, flowchart, entities, API, S3 layout, decision log: [docs/DESIGN.md](docs/DESIGN.md)
 - Every file of the project, its purpose and status: [docs/ROADMAP.md](docs/ROADMAP.md)
+- What is left to finish (goals G1–G9): [docs/ROADMAP.md §0](docs/ROADMAP.md#0-what-is-left-to-finish-the-project)
+- Deployment plan (Lab 5, CSlab VM): [docs/DESIGN.md §12](docs/DESIGN.md#12-deployment-lab-5-to-be-completed)
 
 ## Requirements
 - Java 25

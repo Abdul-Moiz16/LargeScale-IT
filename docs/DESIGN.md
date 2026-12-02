@@ -421,3 +421,31 @@ See [ROADMAP.md](ROADMAP.md) for every file, its purpose and its status.
 | 2026-12-02 | Readers skip stale markers but never delete them | A marker may belong to a write that is still running; deleting it could hide a new order |
 | 2026-12-02 | Jackson 3 mapper in `S3Store` with ISO dates and unknown fields ignored | Spring Boot 4 ships Jackson 3; readable dates in the bucket; JSON written by an older app version still loads |
 | 2026-12-02 | S3 tests run against `FakeS3Client`, not a real bucket | Tests stay fast and need no secrets or network, so CI can run them; the fake follows S3's 412 rule. Real S3 behaviour is checked by hand (restart and two-copies tests) |
+| 2026-12-02 | Deploy to a VM on FSE CSlab, with a GitLab Runner and Podman on it | The course's Lab 5 setup; a university VM costs nothing and the course shows the steps. Details in §12 |
+| 2026-12-02 | No container volume for the app | All state is in S3, so a container can be stopped and replaced at any time ("cattle, not pets", Week 5); losing the VM loses nothing (code in Git, data in S3) |
+
+## 12. Deployment (Lab 5, to be completed)
+
+Planned from the Week 5 lecture and the Lab 5 announcement; adjust once the handout is out.
+
+```
+git push to GitLab
+   │
+   ▼
+GitLab CI pipeline (.gitlab-ci.yml)
+   build + test (./mvnw verify)  →  build image (Dockerfile)  →  deploy
+                                                                 │
+                                                                 ▼
+                                    FSE CSlab VM (Debian 13): GitLab Runner + Podman
+                                    runs the app container, settings from CI/CD variables
+                                          │                         │
+                                          ▼                         ▼
+                                   GitLab login (OIDC)        S3 bucket (all data)
+```
+
+- **Why a container inside a VM** (Week 5): the VM gives isolation from other students' machines; the container makes the app reproducible and quick to replace. The two are normally combined.
+- **Configuration**: the image contains no secrets. `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET` and `S3_*` come in as environment variables (masked CI/CD variables in GitLab). `.env` is only for laptops and is kept out of the image by `.dockerignore`.
+- **Login on the VM**: the GitLab Application needs a second redirect URI with the VM's address (`http://<vm address>:8080/login/oauth2/code/gitlab`).
+- **Limits**: a CSlab student VM has at most 2 CPU, 2 GB RAM and 20 GB disk. Building with Maven and running Spring Boot on the same 2 GB is tight, so watch memory during the image build.
+- **Sessions** (§8): with one app copy the default login session is fine. With several copies we would need sticky sessions or a shared session store; to be decided if we run more than one.
+- **Infrastructure as code**: tool and scope per the Lab 5 handout (the earlier plan was OpenTofu).

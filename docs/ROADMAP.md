@@ -4,6 +4,30 @@ Companion to [DESIGN.md](DESIGN.md): the design says *what* the system does; thi
 
 **Status:** done · in progress · to do · later (waiting for the course to cover it)
 
+## 0. What is left to finish the project
+
+Where we stand (2026-12-02): the application itself is complete. All 17 process steps, GitLab login with roles and ownership, S3 storage and 38 tests are on `main`. What is left is **proof** of what we built, **deployment and automation** (rubric part 3, still at "insufficient"), and the **report**.
+
+| # | Goal | Done when | Rubric part | Status |
+|---|---|---|---|---|
+| G1 | **Role check proof** (Lab 3) | An account without the courier role calls `GET /orders/claimable` and gets 403; screenshot in `docs/evidence/` | 2 (RBAC end to end) | to do |
+| G2 | **Persistence proof** (Lab 4) | With real S3: data survives an app restart; two app copies on one bucket see the same orders; a conditional write (`If-Match`) is refused by the real service. Screenshots in `docs/evidence/` | 2 (persists across restarts) | to do |
+| G3 | **Container image** | `mvnw` (Maven wrapper), multi-stage `Dockerfile`, `.dockerignore`; the image builds and runs locally with Podman (`podman run --env-file .env ...`) and login + Swagger work | 2 (reproducible), 3 (clean Dockerfiles) | to do |
+| G4 | **VM on FSE CSlab** | A Debian 13 VM `i<student number>-...` exists; GitLab Runner and Podman are installed; our image runs on it; the VM's address is added as a redirect URI to the GitLab Application, so login works on the deployed app | 3 (deploys the stack) | to do (Lab 5, Wednesday) |
+| G5 | **CI pipeline** | `.gitlab-ci.yml` runs on every push: build → test → build image → deploy to the VM, without manual steps; secrets are masked CI/CD variables; pipeline is green (screenshot) | 3 (green pipeline, no manual steps) | to do |
+| G6 | **Infrastructure as code** | Whatever Lab 5 asks for (OpenTofu or similar) describes our infrastructure; running it twice changes nothing | 3 (idempotent IaC) | later (wait for Lab 5 handout) |
+| G7 | **Polish** | Malformed JSON gives our own `{ "error": ... }` 400 instead of Spring's default; decision on login sessions with several app copies (DESIGN.md §8) | 2 (error handling and validation) | to do (small) |
+| G8 | **Report** (5–10 pages) | Sections Business Process · Flow & API Mapping · Identity Management · Persistence · Automation & IaC, each explaining *why* and the trade-offs, using DESIGN.md §11 and `docs/evidence/` | 1 (45 points) | to do |
+| G9 | **Hand-in** | README final, `main` on GitLab up to date, both of us can explain every file | all | to do |
+
+Order: G1 and G2 need only our laptops and can be done now. G3 is needed before G4. G4 and G5 come out of Lab 5. G6 waits for the handout. G8 can start now from the decision log, and gets its last section after G5.
+
+### Before the Lab 5 session (both)
+- Join the FSE CSlab collaboration (email invite), log in once at https://xoa.fse-cslab.nl ("Sign in with saml", Maastricht University).
+- Read https://fse-cslab.maastrichtuniversity.nl/docs/virtualisation/guidelines and the "Creating a Virtual Machine" tutorial.
+- Have an SSH key ready (`ssh-keygen -t ed25519`). Off campus: install Netbird and log in at https://vpn.fse-cslab.nl.
+- VM rules that matter: max 2 CPU / 2 GB RAM / 20 GB disk; hostname starts with your student number; no backups (fine for us: code in Git, data in S3); never touch the `admin` account or the Wazuh agent.
+
 ## 1. The finished tree at a glance
 
 ```
@@ -13,10 +37,10 @@ LargeScale-IT/
 ├── .gitignore                       [done]
 ├── .env.example                     [done] list of required env vars (GitLab + S3), no secrets
 ├── mvnw, mvnw.cmd, .mvn/            [to do] Maven wrapper (reproducible builds)
-├── Dockerfile                       [later] multi-stage container build
-├── .dockerignore                    [later]
-├── .gitlab-ci.yml                   [later] build → test → image → deploy
-├── infra/                           [later] OpenTofu: cloud resources as code
+├── Dockerfile                       [to do] multi-stage container build
+├── .dockerignore                    [to do]
+├── .gitlab-ci.yml                   [to do] build → test → image → deploy to the CSlab VM
+├── infra/                           [later] infrastructure as code (tool and content per Lab 5)
 │   ├── main.tf
 │   ├── variables.tf
 │   └── outputs.tf
@@ -38,7 +62,7 @@ LargeScale-IT/
     │   │   └── Controllers/         [done] all 17 process steps, role + ownership checks
     │   └── resources/
     │       └── application.yaml     [done] Lab 3 login settings + Lab 4 S3 settings
-    └── test/java/lsit/              [done] 26 tests (needed for the CI test stage)
+    └── test/java/lsit/              [done] 38 tests (needed for the CI test stage)
 ```
 
 ## 2. Source code: `src/main/java/lsit/`
@@ -126,15 +150,20 @@ Needed because the CI pipeline must *build, test and deploy* (rubric).
 
 Run all tests with `mvn clean test`. Use `clean`: VS Code compiles into the same `target/` folder, and a stale class file from it can cause a fake "Unresolved compilation problem".
 
-## 5. Deployment and automation (waiting for the course)
+## 5. Deployment and automation (Lab 5)
 
-| File | What it's for | Status |
+Target (from the course announcement): a virtual machine on **FSE CSlab** (Xen Orchestra portal, Debian 13 template, max 2 CPU / 2 GB / 20 GB). On it run a **GitLab Runner** and **Podman**; the pipeline builds a container image of the app and runs it on the VM. Details follow in the Lab 5 handout and live coding; adjust this section then.
+
+| File / item | What it's for | Status |
 |---|---|---|
-| `Dockerfile` | Multi-stage: stage 1 builds the jar with Maven, stage 2 copies only the jar onto a slim Java 25 runtime. Config comes from env vars, so the same image runs anywhere. | later |
-| `.dockerignore` | Keeps `target/`, `docs/`, `.git/` out of the image build. | later |
-| `.gitlab-ci.yml` | Pipeline on every push: `build` (mvn verify, runs the tests) → `package` (docker build, push to GitLab container registry) → `deploy` (tofu apply + run the new image). Secrets come from masked CI/CD variables. | later |
-| `infra/main.tf` | OpenTofu description of the cloud resources (compute/container service, S3 bucket, network). Running it twice changes nothing (idempotent). | later |
-| `infra/variables.tf`, `infra/outputs.tf` | Inputs (region, image tag, secrets passed in from CI) and outputs (the public URL, which is also added as a redirect URI to the GitLab Application). | later |
+| `mvnw`, `mvnw.cmd`, `.mvn/wrapper/` | See §3. The pipeline builds with `./mvnw`, so no Maven install is needed on the runner. | to do |
+| `Dockerfile` | Multi-stage: stage 1 builds the jar with Maven, stage 2 copies only the jar onto a slim Java 25 runtime. Config comes from env vars (`GITLAB_*`, `S3_*`), so the same image runs on a laptop and on the VM. No volume needed: all data is in S3. | to do |
+| `.dockerignore` | Keeps `target/`, `docs/`, `course-docs/`, `.git/` and **`.env`** out of the image build. | to do |
+| `.gitlab-ci.yml` | Pipeline on every push: `build` + `test` (`./mvnw verify`) → `image` (build, push to the GitLab container registry) → `deploy` (the runner on the VM pulls and restarts the container with Podman). Secrets come from masked CI/CD variables, never from the repo. | to do |
+| FSE CSlab VM | Not a file: created in the XOA portal (hostname starts with a student number). Runs the GitLab Runner and the app container. No backups by the infra team, which is fine: code in Git, data in S3. | to do (Lab 5) |
+| GitLab Application redirect URI | Not a file: add `http://<vm address>:8080/login/oauth2/code/gitlab` next to the localhost one, otherwise login fails on the deployed app. | to do (after the VM exists) |
+| CI/CD variables | Not a file: `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET`, `S3_*` as masked variables in the GitLab project settings. | to do |
+| `infra/` | Infrastructure as code. Earlier plan was OpenTofu for cloud resources; with a CSlab VM the content depends on what Lab 5 asks for. Must be idempotent (running it twice changes nothing). | later (Lab 5 handout) |
 
 ## 6. Report material
 
@@ -160,20 +189,24 @@ Each milestone ends with something you can try in Swagger UI.
 - [x] **Lab 3c, roles:** URL rules + `Roles.java` annotations on every process step
 - [x] **Lab 3d, ownership:** `CurrentUser` / `GitLabCurrentUser` replace `DEV_USER`; owner checks; 26 tests
 - [x] **Lab 3e, cleanup:** `/user` debug endpoint removed
-- [ ] **Lab 3f, proof and merge:** 403 with an account missing a role (screenshot to `docs/evidence/`); PR `feature/security` → `main`
+- [ ] **Lab 3f, proof:** 403 with an account missing a role (screenshot to `docs/evidence/`). The code is already on `main`. (G1)
 - [x] **Lab 4a, setup:** `pom.xml` + `application.yaml` + `.env.example` → `S3Config` + `S3Store` → `@ConditionalOnProperty` on the in-memory repos
 - [x] **Lab 4b, restaurants and menu:** `S3RestaurantRepo` (+ `getOpen`), `S3MenuItemRepo`
 - [x] **Lab 4c, orders:** `S3OrderRepo` + `FakeS3Client` + `S3OrderRepoTest`
 - [x] **Lab 4d, primary:** `repositories.type` defaults to `s3`; `MainTest`; 38 tests
-- [ ] **Lab 4e, proof:** verify conditional writes on the real S3 service (MinIO) → restart test + two-copies test (screenshots to `docs/evidence/`) → merge request `feature/s3` → `main`
-- [ ] **Later:** Maven wrapper → `Dockerfile` → `.gitlab-ci.yml` → `infra/*.tf` → deploy stage
-- [ ] **End:** report, final README, everyone can explain every file
-
-Lab 3 and the restaurant/menu half of Lab 4 don't depend on each other. Lab 2a/2b are done, so the S3 restaurant and menu repos can be built now, in parallel with the order work.
+- [x] **Lab 4 merged:** `feature/s3` fast-forwarded into `main` and pushed to GitLab
+- [ ] **Lab 4e, proof:** verify conditional writes on the real S3 service → restart test + two-copies test (screenshots to `docs/evidence/`) (G2)
+- [ ] **Lab 5a, image:** Maven wrapper → `Dockerfile` + `.dockerignore` → build and run locally with Podman (G3)
+- [ ] **Lab 5b, VM:** create the CSlab VM → GitLab Runner + Podman → run the image there → redirect URI for login (G4)
+- [ ] **Lab 5c, pipeline:** `.gitlab-ci.yml` build → test → image → deploy, CI/CD variables, green pipeline screenshot (G5)
+- [ ] **Lab 5d, IaC:** as the Lab 5 handout asks (G6)
+- [ ] **Polish:** own 400 body for malformed JSON; session decision for several copies (G7)
+- [ ] **End:** report (G8), final README, everyone can explain every file (G9)
 
 ## 8. Git workflow
 
 - One branch per piece of work (`feature/orders`, `feature/s3`, …), started from an up-to-date `main`.
 - Merge into `main` through a pull request that the other person looks at first.
 - Commit messages use Conventional Commits: `feat:` new functionality, `fix:` bug fix, `test:` tests, `refactor:` restructuring without behaviour change, `docs:` documentation, `chore:`/`build:` build setup.
-- GitHub is the working remote for now; GitLab (`origin`, which is graded) is updated with `git push origin main`, at the latest before each lab deadline.
+- GitLab (`origin`, project `largescaleit-2026/projects/group-13-cs`) is the working and graded remote: feature branches are pushed there. `github` is only a mirror, updated with `git push github main`.
+- From Lab 5 on, every push to GitLab also runs the pipeline, so a red pipeline on `main` should be fixed first.
