@@ -16,3 +16,13 @@ build-image:
   stage: build
   script:
     - podman build --tag food-delivery:latest .
+
+# replaces the running app with the new image and checks that it answers
+deploy:
+  stage: deploy
+  script:
+    - podman compose down
+    - podman compose up -d
+    - sleep 20
+    - podman compose logs
+    - curl --fail --silent --show-error http://localhost/
