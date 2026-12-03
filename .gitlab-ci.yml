@@ -18,19 +18,14 @@ build-image:
     - podman build --tag food-delivery:latest .
 
 # replaces the running app with the new image and checks that it answers
+# only main is deployed; other branches are tested and built but not deployed
 deploy:
   stage: deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
     - podman compose down
     - podman compose up -d
     - sleep 20
     - podman compose logs
     - curl --fail --silent --show-error http://localhost/
-    
-deploy:
-  stage: deploy
-  # only main is deployed; other branches are tested and built but not deployed
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  script:
-    ...
