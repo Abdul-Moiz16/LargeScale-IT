@@ -6,27 +6,28 @@ Companion to [DESIGN.md](DESIGN.md): the design says *what* the system does; thi
 
 ## 0. What is left to finish the project
 
-Where we stand (2026-12-02): the application itself is complete. All 17 process steps, GitLab login with roles and ownership, S3 storage and 38 tests are on `main`. What is left is **proof** of what we built, **deployment and automation** (rubric part 3, still at "insufficient"), and the **report**.
+Where we stand (2026-12-03): the application is complete **and deployed**. All 17 process steps, GitLab login with roles and ownership, S3 storage and 38 tests are on `main`; every push to `main` is tested, built and deployed to our CSlab VM (http://145.98.112.167/) by the GitLab pipeline. What is left is **polish** (G7), the **report** (G8) and the **hand-in** (G9).
 
 | # | Goal | Done when | Rubric part | Status |
 |---|---|---|---|---|
 | G1 | **Role check proof** (Lab 3) | An account without the courier role calls `GET /orders/claimable` and gets 403; screenshot in `docs/evidence/` | 2 (RBAC end to end) | done: `lab3-403.png` shows `POST /restaurants` → 403 for an account without the restaurant role (same check, other role) |
 | G2 | **Persistence proof** (Lab 4) | With real S3: data survives an app restart; two app copies on one bucket see the same orders; a conditional write (`If-Match`) is refused by the real service. Screenshots in `docs/evidence/` | 2 (persists across restarts) | done: `lab4-restart-*.png`, `lab4-two-copies-claimable.png`, `lab4-claim-200.png`, `lab4-claim-409.png`; `If-Match` refusal checked on MinIO play (DESIGN.md §9) |
 | G3 | **Container image** | `mvnw` (Maven wrapper), multi-stage `Dockerfile`, `.dockerignore`; the image builds and runs locally (`docker run --env-file .env ...`; Podman uses the same file) and login + Swagger work | 2 (reproducible), 3 (clean Dockerfiles) | done 2026-12-03: image `food-delivery` (about 410 MB: Ubuntu 117, JRE 201, jar 50 of which our classes 94 kB), runs as non-root user `app`, login and Swagger work from the container |
-| G4 | **VM on FSE CSlab** | A Debian 13 VM `i<student number>-...` exists; GitLab Runner and Podman are installed; our image runs on it; the VM's address is added as a redirect URI to the GitLab Application, so login works on the deployed app | 3 (deploys the stack) | to do (Lab 5, Wednesday) |
-| G5 | **CI pipeline** | `.gitlab-ci.yml` runs on every push: build → test → build image → deploy to the VM, without manual steps; secrets are masked CI/CD variables; pipeline is green (screenshot) | 3 (green pipeline, no manual steps) | to do |
-| G6 | **Infrastructure as code** | Whatever Lab 5 asks for (OpenTofu or similar) describes our infrastructure; running it twice changes nothing | 3 (idempotent IaC) | later (wait for Lab 5 handout) |
+| G4 | **VM on FSE CSlab** | A Debian 13 VM `i<student number>-...` exists; GitLab Runner and Podman are installed; our image runs on it; the VM's address is added as a redirect URI to the GitLab Application, so login works on the deployed app | 3 (deploys the stack) | done 2026-12-03: VM `i6375558-food` (145.98.112.167), GitLab Runner with shell executor as user `gitlab-runner`, app on port 80, login works on the VM, comes back by itself after `sudo reboot` |
+| G5 | **CI pipeline** | `.gitlab-ci.yml` runs on every push: build → test → build image → deploy to the VM, without manual steps; secrets are masked CI/CD variables; pipeline is green (screenshot) | 3 (green pipeline, no manual steps) | done 2026-12-03: `test` → `build` → `deploy`, deploy only on `main` (same commit: 2 stages on a branch, 3 on `main`), protected + masked variables, `curl --fail` check after deploy; `pipeline-green.png` |
+| G6 | **Infrastructure as code** | The VM's starting state and setup are files in the repo; running the setup twice changes nothing | 3 (idempotent IaC) | done 2026-12-03: `infra/cloudinit.yaml` + `infra/setup-vm.sh`; a second run on the live VM installed and changed nothing (`setup-idempotent.png`). As in Live Coding 4, the course's IaC is cloud-init + setup commands, not OpenTofu |
 | G7 | **Polish** | Malformed JSON gives our own `{ "error": ... }` 400 instead of Spring's default; decision on login sessions with several app copies (DESIGN.md §8) | 2 (error handling and validation) | to do (small) |
 | G8 | **Report** (5–10 pages) | Sections Business Process · Flow & API Mapping · Identity Management · Persistence · Automation & IaC, each explaining *why* and the trade-offs, using DESIGN.md §11 and `docs/evidence/` | 1 (45 points) | to do |
 | G9 | **Hand-in** | README final, `main` on GitLab up to date, both of us can explain every file | all | to do |
 
-Order: G1 and G2 are done (2026-12-02), G3 on 2026-12-03. G4 and G5 come out of Lab 5. G6 waits for the handout. G8 can start now from the decision log, and gets its last section after G5.
+Order: G1 and G2 done on 2026-12-02, G3 to G6 on 2026-12-03. G7 is small and independent. G8 has all its material now (DESIGN.md §11 and §12, `docs/evidence/`).
 
-### Before the Lab 5 session (both)
-- Join the FSE CSlab collaboration (email invite), log in once at https://xoa.fse-cslab.nl ("Sign in with saml", Maastricht University).
-- Read https://fse-cslab.maastrichtuniversity.nl/docs/virtualisation/guidelines and the "Creating a Virtual Machine" tutorial.
-- Have an SSH key ready (`ssh-keygen -t ed25519`). Off campus: install Netbird and log in at https://vpn.fse-cslab.nl.
-- VM rules that matter: max 2 CPU / 2 GB RAM / 20 GB disk; hostname starts with your student number; no backups (fine for us: code in Git, data in S3); never touch the `admin` account or the Wazuh agent.
+### Working with the CSlab VM
+- **Network:** the VM and https://xoa.fse-cslab.nl are only reachable from eduroam / UMnet. From elsewhere: `netbird up` (first time `netbird up --management-url https://vpn.fse-cslab.nl`, log in with UM SSO; the session lasts 24 h).
+- **SSH:** `ssh moiz@145.98.112.167` with a key listed in the VM's `~/.ssh/authorized_keys`. A teammate sends their **public** key (`~/.ssh/id_ed25519.pub`) and it is appended to that file.
+- **The app container** belongs to the runner user: `sudo -iu gitlab-runner`, then `podman ps` / `podman logs <name>`. As your own user `podman ps` shows nothing.
+- **Rebuild from scratch:** new VM in XOA with `infra/cloudinit.yaml`, then `./setup-vm.sh <runner token>`, update the redirect URI if the IP changed, run the pipeline on `main`.
+- **VM rules that matter:** max 2 CPU / 2 GB RAM / 20 GB disk; hostname starts with a student number; no backups (fine for us: code in Git, data in S3); never touch the `admin` account or the Wazuh agent.
 
 ## 1. The finished tree at a glance
 
@@ -39,15 +40,15 @@ LargeScale-IT/
 ├── mvnw, mvnw.cmd, .mvn/            [done] Maven wrapper, pins Maven 3.10.0
 ├── Dockerfile                       [done] multi-stage container build
 ├── .dockerignore                    [done] keeps .env and build output out of the image
-├── .gitlab-ci.yml                   [to do] build → test → image → deploy to the CSlab VM
-├── infra/                           [later] infrastructure as code (tool and content per Lab 5)
-│   ├── main.tf
-│   ├── variables.tf
-│   └── outputs.tf
+├── .gitlab-ci.yml                   [done] test → build image → deploy (main only) on the CSlab VM
+├── compose.yml                      [done] which container runs on the VM, port 80 → 8080, settings from CI variables
+├── infra/                           [done] infrastructure as code for the CSlab VM
+│   ├── cloudinit.yaml               [done] the VM's starting state (user, SSH keys, Wazuh)
+│   └── setup-vm.sh                  [done] Podman, runner, port 80, reboot survival; safe to run twice
 ├── docs/                            project documentation (in Git)
 │   ├── DESIGN.md                    [done] process, entities, API, S3 layout, decision log
 │   ├── ROADMAP.md                   [done] this file
-│   └── evidence/                    [to do] screenshots for the report (403s, restarts, pipeline)
+│   └── evidence/                    [in progress] screenshots for the report (403, restarts, pipeline, setup)
 ├── course-docs/                     [local only, gitignored] course PDFs (labs, live coding, summaries) + rubric.png
 └── src/
     ├── main/
@@ -152,25 +153,27 @@ Run all tests with `mvn clean test`. Use `clean`: VS Code compiles into the same
 
 ## 5. Deployment and automation (Lab 5)
 
-Target (from the course announcement): a virtual machine on **FSE CSlab** (Xen Orchestra portal, Debian 13 template, max 2 CPU / 2 GB / 20 GB). On it run a **GitLab Runner** and **Podman**; the pipeline builds a container image of the app and runs it on the VM. Details follow in the Lab 5 handout and live coding; adjust this section then.
+Built on 2026-12-03, following Live Coding 4. A virtual machine on **FSE CSlab** (`i6375558-food`, Debian 13, 2 CPU / 2 GB / 20 GB) runs a **GitLab Runner** (shell executor) and **Podman**. On every push the runner tests the code and builds the image on the VM; on `main` it also replaces the running container. How and why: DESIGN.md §12.
 
 | File / item | What it's for | Status |
 |---|---|---|
 | `mvnw`, `mvnw.cmd`, `.mvn/wrapper/` | See §3. The pipeline builds with `./mvnw`, so no Maven install is needed on the runner. | done |
 | `Dockerfile` | Multi-stage: stage 1 builds the jar with Maven, stage 2 copies only the jar onto a slim Java 25 runtime. Config comes from env vars (`GITLAB_*`, `S3_*`), so the same image runs on a laptop and on the VM. No volume needed: all data is in S3. Full image names (`docker.io/library/eclipse-temurin:25-jdk` / `25-jre`) so Podman needs no registry guess; `pom.xml` copied before `src` so the dependency download stays cached; runs as non-root user `app`; tests skipped in the image build because the CI test stage runs them. | done |
 | `.dockerignore` | Keeps `target/`, `docs/`, `course-docs/`, `.git/` and **`.env`** out of the image build. | done |
-| `.gitlab-ci.yml` | Pipeline on every push: `build` + `test` (`./mvnw verify`) → `image` (build, push to the GitLab container registry) → `deploy` (the runner on the VM pulls and restarts the container with Podman). Secrets come from masked CI/CD variables, never from the repo. | to do |
-| FSE CSlab VM | Not a file: created in the XOA portal (hostname starts with a student number). Runs the GitLab Runner and the app container. No backups by the infra team, which is fine: code in Git, data in S3. | to do (Lab 5) |
-| GitLab Application redirect URI | Not a file: add `http://<vm address>:8080/login/oauth2/code/gitlab` next to the localhost one, otherwise login fails on the deployed app. | to do (after the VM exists) |
-| CI/CD variables | Not a file: `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET`, `S3_*` as masked variables in the GitLab project settings. | to do |
-| `infra/` | Infrastructure as code. Earlier plan was OpenTofu for cloud resources; with a CSlab VM the content depends on what Lab 5 asks for. Must be idempotent (running it twice changes nothing). | later (Lab 5 handout) |
+| `.gitlab-ci.yml` | Three stages. `test`: `./mvnw -B verify` inside a throwaway `eclipse-temurin:25-jdk` container (the VM has no Java; `~/.m2` is mounted so libraries are downloaded once). `build`: `podman build --tag food-delivery:latest .` (the image stays on the VM: the university registry is not reachable from the lab network). `deploy`, **only on `main`**: `podman compose down` / `up -d`, print the logs, then `curl --fail http://localhost/` so a dead app turns the job red. | done |
+| `compose.yml` | One service `app`: image `localhost/food-delivery:latest`, ports `80:8080`, the six settings as `${...}` filled from the CI/CD variables at deploy time, `restart: always`. | done |
+| FSE CSlab VM | Not a file: `i6375558-food`, 145.98.112.167, created in XOA from `infra/cloudinit.yaml`, set up with `infra/setup-vm.sh`. No backups by the infra team, which is fine: code in Git, data in S3. | done |
+| GitLab Application redirect URI | Not a file: `http://145.98.112.167/login/oauth2/code/gitlab` (no port, the VM serves on 80) next to the two localhost ones, in group `food-delivery-g13` → Settings → Applications (`food-delivery`). | done |
+| CI/CD variables | Not a file: `GITLAB_CLIENT_ID` (masked), `GITLAB_CLIENT_SECRET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` (masked and hidden), `S3_ENDPOINT`, `S3_BUCKET` (visible). All **protected**, so only `main` receives them. | done |
+| `infra/cloudinit.yaml` | The VM's starting state as given to XOA: user with passwordless sudo, SSH public keys, no password login, the lab's Wazuh agent. Placeholders instead of real keys. | done |
+| `infra/setup-vm.sh` | Everything installed by hand on the VM, as one script: `podman`, `podman-compose`, `git`, the runner binary and user, removing the lab's `.bash_logout`, runner service and registration (token as argument, never in Git), `loginctl enable-linger`, port 80 in `/etc/sysctl.d/`, `podman-restart.service`. Every step checks first, so a second run changes nothing. | done |
 
 ## 6. Report material
 
 | File | What it's for | Status |
 |---|---|---|
 | `docs/DESIGN.md` §11 | Decision log: add a row whenever you make a choice. This is the raw material for the 45-point report. | ongoing |
-| `docs/evidence/` | Screenshots as you go. So far: `lab3-403.png` (missing role → 403), `lab4-restart-before.png` / `lab4-restart-after.png` (order survives a restart), `lab4-two-copies-claimable.png`, `lab4-claim-200.png`, `lab4-claim-409.png` (copy on 8080 claims, copy on 8081 sees it and gets 409). Still to come: green pipeline. | in progress |
+| `docs/evidence/` | Screenshots as you go. So far: `lab3-403.png` (missing role → 403), `lab4-restart-before.png` / `lab4-restart-after.png` (order survives a restart), `lab4-two-copies-claimable.png`, `lab4-claim-200.png`, `lab4-claim-409.png` (copy on 8080 claims, copy on 8081 sees it and gets 409). Lab 5: `pipeline-green.png` (the pipeline growing from 1 to 3 stages; the same commit with 2 stages on a branch and 3 on `main`), `setup-idempotent.png` (second run of `setup-vm.sh`: nothing installed). Still useful: a reboot screenshot (`uptime` + `podman ps`) and Swagger with login on the VM. | in progress |
 | Report (5–10 pages) | Sections from the rubric: Business Process · Flow & API Mapping · Identity Management · Persistence · Automation & IaC. Focus on *why* and trade-offs, not description. | to do end |
 
 ## 7. Build order
@@ -197,9 +200,9 @@ Each milestone ends with something you can try in Swagger UI.
 - [x] **Lab 4 merged:** `feature/s3` fast-forwarded into `main` and pushed to GitLab
 - [x] **Lab 4e, proof:** conditional writes verified on MinIO play; restart test + two-copies test passed (screenshots in `docs/evidence/`) (G2)
 - [x] **Lab 5a, image:** Maven wrapper → `Dockerfile` + `.dockerignore` → built and run locally with Docker, login + Swagger work (G3)
-- [ ] **Lab 5b, VM:** create the CSlab VM → GitLab Runner + Podman → run the image there → redirect URI for login (G4)
-- [ ] **Lab 5c, pipeline:** `.gitlab-ci.yml` build → test → image → deploy, CI/CD variables, green pipeline screenshot (G5)
-- [ ] **Lab 5d, IaC:** as the Lab 5 handout asks (G6)
+- [x] **Lab 5b, VM:** CSlab VM via VPN → Podman → GitLab Runner (shell executor) → port 80, linger → redirect URI for login (G4)
+- [x] **Lab 5c, pipeline:** `.gitlab-ci.yml` grown one push at a time: hello → test + build → deploy → deploy only on `main`; CI/CD variables protected (G5)
+- [x] **Lab 5d, reboot and IaC:** `podman-restart.service`, reboot test; `infra/cloudinit.yaml` + `infra/setup-vm.sh`, second run changes nothing (G6)
 - [ ] **Polish:** own 400 body for malformed JSON; session decision for several copies (G7)
 - [ ] **End:** report (G8), final README, everyone can explain every file (G9)
 

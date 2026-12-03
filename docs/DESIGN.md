@@ -428,29 +428,45 @@ See [ROADMAP.md](ROADMAP.md) for every file, its purpose and its status.
 | 2026-12-03 | Maven wrapper (`mvnw`) pinning Maven 3.10.0 | Laptops, the image build and the CI runner all build with the same Maven; the build images only need Java, not Maven |
 | 2026-12-03 | Multi-stage Dockerfile on `eclipse-temurin:25-jdk` → `25-jre` (Ubuntu based), running as a non-root user | Final image holds only the JRE and the jar (no JDK, Maven or source code), which means less to attack. About 410 MB, of which our own classes are 94 kB. Alpine or a `jlink` runtime would be smaller but add risk or complexity; a layered jar (only our 94 kB changes per deploy) is the most useful next step if push or pull time matters |
 | 2026-12-03 | Tests skipped inside the image build (`-DskipTests`) | The CI test stage runs them once before the image is built; running them twice slows every pipeline and would need test settings inside the image build |
+| 2026-12-03 | GitLab Runner on the VM with the **shell** executor, as its own unprivileged user `gitlab-runner` | Our jobs build and run containers; the docker executor would mean containers inside containers. Jobs run whatever is in the repo, so never as root or as a personal user |
+| 2026-12-03 | Image built on the VM and never pushed to a registry | The university GitLab registry is not reachable from the lab network. Fine for one VM; several servers would need a registry |
+| 2026-12-03 | Test job runs `./mvnw verify` in a throwaway `eclipse-temurin:25-jdk` container, with `~/.m2` mounted | The VM has no Java and we did not want to install one only for tests; the mounted folder keeps downloaded libraries between pipelines |
+| 2026-12-03 | Pipeline order test → build → deploy; deploy only on `main` | A failing test stops the pipeline before an image exists. Branches are checked but cannot replace the running app |
+| 2026-12-03 | CI/CD variables masked and protected | Masked: never visible in job logs. Protected: only `main` gets them, so a branch cannot read the GitLab secret or the S3 keys |
+| 2026-12-03 | Deploy job ends with `curl --fail http://localhost/` | Printing the logs alone leaves the job green when the app crashed at startup (a pitfall named in Live Coding 4) |
+| 2026-12-03 | Port 80 via `/etc/sysctl.d/`, reboot survival via linger + `podman-restart.service` | The lab firewall only opens 22, 80 and 443; settings made only in the running kernel are lost on reboot. Tested with `sudo reboot` |
+| 2026-12-03 | VM setup as an idempotent script instead of more cloud-init `runcmd` | The `runcmd` belongs to the lab admins ("do not touch"), and the runner token must not be stored in a file. A script that checks before each step can be rerun safely and was proven on the live VM |
 
-## 12. Deployment (Lab 5, to be completed)
+## 12. Deployment (Lab 5)
 
-Planned from the Week 5 lecture and the Lab 5 announcement; adjust once the handout is out.
+Built on 2026-12-03, following Live Coding 4. The app runs at http://145.98.112.167/ (reachable from eduroam / UMnet or the CSlab VPN).
 
 ```
 git push to GitLab
    │
    ▼
-GitLab CI pipeline (.gitlab-ci.yml)
-   build + test (./mvnw verify)  →  build image (Dockerfile)  →  deploy
-                                                                 │
-                                                                 ▼
-                                    FSE CSlab VM (Debian 13): GitLab Runner + Podman
-                                    runs the app container, settings from CI/CD variables
-                                          │                         │
-                                          ▼                         ▼
-                                   GitLab login (OIDC)        S3 bucket (all data)
+GitLab pipeline (.gitlab-ci.yml), run by our own GitLab Runner on the VM (shell executor, user gitlab-runner)
+   test: ./mvnw verify in a throwaway JDK container
+     → build: podman build → image localhost/food-delivery:latest (stays on the VM)
+       → deploy (main only): podman compose down / up -d → curl --fail http://localhost/
+                                   │
+                                   ▼
+             FSE CSlab VM i6375558-food (Debian 13, 2 CPU / 2 GB / 20 GB)
+             container "app": port 80 on the VM → 8080 in the container, restart: always
+                     │                                  │
+                     ▼                                  ▼
+             GitLab login (OIDC)                  S3 bucket (all data)
 ```
 
-- **Why a container inside a VM** (Week 5): the VM gives isolation from other students' machines; the container makes the app reproducible and quick to replace. The two are normally combined.
-- **Configuration**: the image contains no secrets. `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET` and `S3_*` come in as environment variables (masked CI/CD variables in GitLab). `.env` is only for laptops and is kept out of the image by `.dockerignore`.
-- **Login on the VM**: the GitLab Application needs a second redirect URI with the VM's address (`http://<vm address>:8080/login/oauth2/code/gitlab`).
-- **Limits**: a CSlab student VM has at most 2 CPU, 2 GB RAM and 20 GB disk. Building with Maven and running Spring Boot on the same 2 GB is tight, so watch memory during the image build.
-- **Sessions** (§8): with one app copy the default login session is fine. With several copies we would need sticky sessions or a shared session store; to be decided if we run more than one.
-- **Infrastructure as code**: tool and scope per the Lab 5 handout (the earlier plan was OpenTofu).
+- **Why a container inside a VM** (Week 5): the VM isolates us from other students' machines; the container makes the app reproducible and quick to replace. Containers are best for trusted code of one security domain, VMs for strict separation, and the two are normally combined.
+- **The runner is the deployment mechanism.** It runs on the target VM itself, so "deploy" means: build the image on this machine and restart the container. In production one would build once on a CI machine, push to a registry and let any number of servers pull. Here the university registry is not reachable from the lab network, so the image never leaves the VM. That is fine for one server, but it does not scale to several.
+- **Configuration and secrets**: the image contains no secrets (`.dockerignore` keeps `.env` out). `compose.yml` passes `${GITLAB_CLIENT_ID}`, `${S3_SECRET_KEY}`, ... into the container; the values are GitLab CI/CD variables, masked (hidden in job logs) and protected (only pipelines on the protected `main` receive them). So a pushed feature branch is tested and built but cannot read the secrets or replace the running app.
+- **Port 80**: the lab firewall only opens 22, 80 and 443. The container runs rootless (as `gitlab-runner`, not root), and rootless processes may not use ports below 1024, so `net.ipv4.ip_unprivileged_port_start=80` is set in `/etc/sysctl.d/`. A plain `sysctl -w` would be lost on reboot (that happened in the live coding).
+- **Login on the VM**: GitLab only redirects to registered addresses, so the application has a third redirect URI, `http://145.98.112.167/login/oauth2/code/gitlab`. A new VM with a new IP needs a new URI. This is a security feature of OIDC, not a bug.
+- **Surviving a reboot**: `restart: always` alone is not enough. `loginctl enable-linger gitlab-runner` starts the runner user's services at boot without a login, and `podman-restart.service` (enabled for that user) starts containers that have a restart policy. Tested with `sudo reboot`: the app answered again without a pipeline run.
+- **Health check**: the live coding's deploy job only printed the logs, so it stayed green when the app crashed. Ours ends with `curl --fail http://localhost/`, so a dead app turns the pipeline red.
+- **Downtime**: `compose down` then `up` means a short interruption (about 20 s) on every deploy. With several copies behind a load balancer one would update them one by one (rolling update).
+- **No HTTPS**: login cookie and traffic travel as plain HTTP. In production a reverse proxy with a certificate on 443 would sit in front (and Spring would need `server.forward-headers-strategy`). Left out to keep the demo small, as in the live coding.
+- **Limits**: 2 GB RAM is enough for the tests, the image build and the running app one after the other. The pipeline never runs two heavy steps at the same time because there is one runner.
+- **Sessions** (§8): with one app copy the default login session is fine. Several copies would need sticky sessions or a shared session store.
+- **Infrastructure as code**: `infra/cloudinit.yaml` describes the VM's starting state, `infra/setup-vm.sh` everything installed afterwards. Every step of the script checks first and skips what is already done; a second run on the live VM installed and changed nothing (`docs/evidence/setup-idempotent.png`). So a broken VM can be thrown away and rebuilt ("cattle, not pets"). The one manual part is creating the VM in XOA: the university's API exists but is locked down.
