@@ -425,6 +425,9 @@ See [ROADMAP.md](ROADMAP.md) for every file, its purpose and its status.
 | 2026-12-02 | S3 tests run against `FakeS3Client`, not a real bucket | Tests stay fast and need no secrets or network, so CI can run them; the fake follows S3's 412 rule. Real S3 behaviour is checked by hand (restart and two-copies tests) |
 | 2026-12-02 | Deploy to a VM on FSE CSlab, with a GitLab Runner and Podman on it | The course's Lab 5 setup; a university VM costs nothing and the course shows the steps. Details in §12 |
 | 2026-12-02 | No container volume for the app | All state is in S3, so a container can be stopped and replaced at any time ("cattle, not pets", Week 5); losing the VM loses nothing (code in Git, data in S3) |
+| 2026-12-03 | Maven wrapper (`mvnw`) pinning Maven 3.10.0 | Laptops, the image build and the CI runner all build with the same Maven; the build images only need Java, not Maven |
+| 2026-12-03 | Multi-stage Dockerfile on `eclipse-temurin:25-jdk` → `25-jre` (Ubuntu based), running as a non-root user | Final image holds only the JRE and the jar (no JDK, Maven or source code), which means less to attack. About 410 MB, of which our own classes are 94 kB. Alpine or a `jlink` runtime would be smaller but add risk or complexity; a layered jar (only our 94 kB changes per deploy) is the most useful next step if push or pull time matters |
+| 2026-12-03 | Tests skipped inside the image build (`-DskipTests`) | The CI test stage runs them once before the image is built; running them twice slows every pipeline and would need test settings inside the image build |
 
 ## 12. Deployment (Lab 5, to be completed)
 

@@ -12,7 +12,7 @@ Where we stand (2026-12-02): the application itself is complete. All 17 process 
 |---|---|---|---|---|
 | G1 | **Role check proof** (Lab 3) | An account without the courier role calls `GET /orders/claimable` and gets 403; screenshot in `docs/evidence/` | 2 (RBAC end to end) | done: `lab3-403.png` shows `POST /restaurants` → 403 for an account without the restaurant role (same check, other role) |
 | G2 | **Persistence proof** (Lab 4) | With real S3: data survives an app restart; two app copies on one bucket see the same orders; a conditional write (`If-Match`) is refused by the real service. Screenshots in `docs/evidence/` | 2 (persists across restarts) | done: `lab4-restart-*.png`, `lab4-two-copies-claimable.png`, `lab4-claim-200.png`, `lab4-claim-409.png`; `If-Match` refusal checked on MinIO play (DESIGN.md §9) |
-| G3 | **Container image** | `mvnw` (Maven wrapper), multi-stage `Dockerfile`, `.dockerignore`; the image builds and runs locally with Podman (`podman run --env-file .env ...`) and login + Swagger work | 2 (reproducible), 3 (clean Dockerfiles) | to do |
+| G3 | **Container image** | `mvnw` (Maven wrapper), multi-stage `Dockerfile`, `.dockerignore`; the image builds and runs locally (`docker run --env-file .env ...`; Podman uses the same file) and login + Swagger work | 2 (reproducible), 3 (clean Dockerfiles) | done 2026-12-03: image `food-delivery` (about 410 MB: Ubuntu 117, JRE 201, jar 50 of which our classes 94 kB), runs as non-root user `app`, login and Swagger work from the container |
 | G4 | **VM on FSE CSlab** | A Debian 13 VM `i<student number>-...` exists; GitLab Runner and Podman are installed; our image runs on it; the VM's address is added as a redirect URI to the GitLab Application, so login works on the deployed app | 3 (deploys the stack) | to do (Lab 5, Wednesday) |
 | G5 | **CI pipeline** | `.gitlab-ci.yml` runs on every push: build → test → build image → deploy to the VM, without manual steps; secrets are masked CI/CD variables; pipeline is green (screenshot) | 3 (green pipeline, no manual steps) | to do |
 | G6 | **Infrastructure as code** | Whatever Lab 5 asks for (OpenTofu or similar) describes our infrastructure; running it twice changes nothing | 3 (idempotent IaC) | later (wait for Lab 5 handout) |
@@ -20,7 +20,7 @@ Where we stand (2026-12-02): the application itself is complete. All 17 process 
 | G8 | **Report** (5–10 pages) | Sections Business Process · Flow & API Mapping · Identity Management · Persistence · Automation & IaC, each explaining *why* and the trade-offs, using DESIGN.md §11 and `docs/evidence/` | 1 (45 points) | to do |
 | G9 | **Hand-in** | README final, `main` on GitLab up to date, both of us can explain every file | all | to do |
 
-Order: G1 and G2 are done (2026-12-02). G3 is needed before G4. G4 and G5 come out of Lab 5. G6 waits for the handout. G8 can start now from the decision log, and gets its last section after G5.
+Order: G1 and G2 are done (2026-12-02), G3 on 2026-12-03. G4 and G5 come out of Lab 5. G6 waits for the handout. G8 can start now from the decision log, and gets its last section after G5.
 
 ### Before the Lab 5 session (both)
 - Join the FSE CSlab collaboration (email invite), log in once at https://xoa.fse-cslab.nl ("Sign in with saml", Maastricht University).
@@ -36,9 +36,9 @@ LargeScale-IT/
 ├── README.md                        [done] how to run (env vars added later)
 ├── .gitignore                       [done]
 ├── .env.example                     [done] list of required env vars (GitLab + S3), no secrets
-├── mvnw, mvnw.cmd, .mvn/            [to do] Maven wrapper (reproducible builds)
-├── Dockerfile                       [to do] multi-stage container build
-├── .dockerignore                    [to do]
+├── mvnw, mvnw.cmd, .mvn/            [done] Maven wrapper, pins Maven 3.10.0
+├── Dockerfile                       [done] multi-stage container build
+├── .dockerignore                    [done] keeps .env and build output out of the image
 ├── .gitlab-ci.yml                   [to do] build → test → image → deploy to the CSlab VM
 ├── infra/                           [later] infrastructure as code (tool and content per Lab 5)
 │   ├── main.tf
@@ -132,7 +132,7 @@ Every in-memory repo gets `@ConditionalOnProperty(name="repositories.type", havi
 | `pom.xml` | `<java.version>25</java.version>` (not `maven.compiler.source/target`: the Spring Boot parent's default `release=17` would override them), Spring Boot 4.1.2, webmvc, springdoc. **Lab 2 (done):** `spring-boot-starter-test` (test scope). **Lab 3 (done):** `spring-boot-starter-security`, `spring-boot-starter-oauth2-client`. **Lab 4 (done):** `software.amazon.awssdk:s3` `2.57.8` (pinned, not managed by Spring Boot). | 2–4 | done |
 | `src/main/resources/application.yaml` | **Lab 3 (done):** loads `.env` (`spring.config.import: optional:file:.env[.properties]`); GitLab OIDC registration (`${GITLAB_CLIENT_ID}`, `${GITLAB_CLIENT_SECRET}`, `scope: openid+profile+email` as in LC2, issuer `https://gitlab.maastrichtuniversity.nl`, `user-name-attribute: sub`). **Lab 4 (done):** `repositories.type: ${REPOSITORIES_TYPE:s3}` and the S3 settings (`${S3_ENDPOINT}`, `${S3_REGION:us-east-1}`, `${S3_BUCKET}`, `${S3_ACCESS_KEY}`, `${S3_SECRET_KEY}`, `${S3_PREFIX:food/}`). Never contains real secrets. | 3–4 | done |
 | `.env.example` | Names of every env var the app needs, with empty values, so a teammate knows what to set. The real `.env` (gitignored) holds the GitLab Application id and secret from group `food-delivery-g13` → Settings → Applications; share them privately. Lab 4 added the S3 names, with safe defaults for type, region and prefix. | 3–4 | done |
-| `mvnw`, `mvnw.cmd`, `.mvn/wrapper/` | Maven wrapper (`mvn wrapper:wrapper`): builds with the same Maven version everywhere, including CI. Rubric: "reproducible codebase". | any | to do |
+| `mvnw`, `mvnw.cmd`, `.mvn/wrapper/` | Maven wrapper (`mvn wrapper:wrapper`): builds with the same Maven version everywhere, including CI. Rubric: "reproducible codebase". Pins Maven 3.10.0 (`distributionType=only-script`, so no wrapper jar in Git). | 5 | done |
 | `README.md` | How to run locally, which env vars, link to DESIGN/ROADMAP. Update after Lab 3 and 4. | all | done (base) |
 
 ## 4. Tests: `src/test/java/lsit/`
@@ -156,9 +156,9 @@ Target (from the course announcement): a virtual machine on **FSE CSlab** (Xen O
 
 | File / item | What it's for | Status |
 |---|---|---|
-| `mvnw`, `mvnw.cmd`, `.mvn/wrapper/` | See §3. The pipeline builds with `./mvnw`, so no Maven install is needed on the runner. | to do |
-| `Dockerfile` | Multi-stage: stage 1 builds the jar with Maven, stage 2 copies only the jar onto a slim Java 25 runtime. Config comes from env vars (`GITLAB_*`, `S3_*`), so the same image runs on a laptop and on the VM. No volume needed: all data is in S3. | to do |
-| `.dockerignore` | Keeps `target/`, `docs/`, `course-docs/`, `.git/` and **`.env`** out of the image build. | to do |
+| `mvnw`, `mvnw.cmd`, `.mvn/wrapper/` | See §3. The pipeline builds with `./mvnw`, so no Maven install is needed on the runner. | done |
+| `Dockerfile` | Multi-stage: stage 1 builds the jar with Maven, stage 2 copies only the jar onto a slim Java 25 runtime. Config comes from env vars (`GITLAB_*`, `S3_*`), so the same image runs on a laptop and on the VM. No volume needed: all data is in S3. Full image names (`docker.io/library/eclipse-temurin:25-jdk` / `25-jre`) so Podman needs no registry guess; `pom.xml` copied before `src` so the dependency download stays cached; runs as non-root user `app`; tests skipped in the image build because the CI test stage runs them. | done |
+| `.dockerignore` | Keeps `target/`, `docs/`, `course-docs/`, `.git/` and **`.env`** out of the image build. | done |
 | `.gitlab-ci.yml` | Pipeline on every push: `build` + `test` (`./mvnw verify`) → `image` (build, push to the GitLab container registry) → `deploy` (the runner on the VM pulls and restarts the container with Podman). Secrets come from masked CI/CD variables, never from the repo. | to do |
 | FSE CSlab VM | Not a file: created in the XOA portal (hostname starts with a student number). Runs the GitLab Runner and the app container. No backups by the infra team, which is fine: code in Git, data in S3. | to do (Lab 5) |
 | GitLab Application redirect URI | Not a file: add `http://<vm address>:8080/login/oauth2/code/gitlab` next to the localhost one, otherwise login fails on the deployed app. | to do (after the VM exists) |
@@ -196,7 +196,7 @@ Each milestone ends with something you can try in Swagger UI.
 - [x] **Lab 4d, primary:** `repositories.type` defaults to `s3`; `MainTest`; 38 tests
 - [x] **Lab 4 merged:** `feature/s3` fast-forwarded into `main` and pushed to GitLab
 - [x] **Lab 4e, proof:** conditional writes verified on MinIO play; restart test + two-copies test passed (screenshots in `docs/evidence/`) (G2)
-- [ ] **Lab 5a, image:** Maven wrapper → `Dockerfile` + `.dockerignore` → build and run locally with Podman (G3)
+- [x] **Lab 5a, image:** Maven wrapper → `Dockerfile` + `.dockerignore` → built and run locally with Docker, login + Swagger work (G3)
 - [ ] **Lab 5b, VM:** create the CSlab VM → GitLab Runner + Podman → run the image there → redirect URI for login (G4)
 - [ ] **Lab 5c, pipeline:** `.gitlab-ci.yml` build → test → image → deploy, CI/CD variables, green pipeline screenshot (G5)
 - [ ] **Lab 5d, IaC:** as the Lab 5 handout asks (G6)
