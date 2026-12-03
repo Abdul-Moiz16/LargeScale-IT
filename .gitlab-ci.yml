@@ -1,11 +1,18 @@
-# pipeline: runs on every push, on our own runner on the CSlab VM
+# pipeline: runs on every push, on our own runner on the CSlab VM (shell executor)
 stages:
-  - build
   - test
+  - build
   - deploy
 
-hello:
+# runs all tests inside a throwaway Java container, because the VM itself has no Java
+test:
+  stage: test
+  script:
+    - mkdir -p "$HOME/.m2"
+    - podman run --rm -v "$PWD":/src -v "$HOME/.m2":/root/.m2 -w /src docker.io/library/eclipse-temurin:25-jdk ./mvnw -B verify
+
+# builds the image from our Dockerfile; it stays on this VM (the university registry is not reachable from the lab network)
+build-image:
   stage: build
   script:
-    - echo "running on $(hostname) as $(whoami)"
-    - podman --version
+    - podman build --tag food-delivery:latest .
