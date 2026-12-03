@@ -1,0 +1,10 @@
+# keep everything the image build does not need out of the build context
+target/
+.git/
+.vscode/
+.idea/
+docs/
+course-docs/
+# secrets must never end up in an image
+.env
+*.env
