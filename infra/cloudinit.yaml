@@ -1,0 +1,23 @@
+#cloud-config
+# starting state of our CSlab VM (XOA: Install settings > Custom config > Student Cloud Init)
+# replace USERNAME and the keys; only public keys belong here, never a private key
+preserve_hostname: false
+hostname: "{name}"
+create_hostname_file: true
+manage_etc_hosts: true
+
+users:
+  - default
+  - name: "USERNAME"
+    gecos: Student
+    groups: sudo
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - "ssh-ed25519 AAAA... team member 1"
+      - "ssh-ed25519 AAAA... team member 2"
+
+# required by the CSlab admins, do not change
+runcmd:
+  - systemctl enable --now wazuh-agent
