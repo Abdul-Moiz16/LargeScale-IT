@@ -1,0 +1,11 @@
+# pipeline: runs on every push, on our own runner on the CSlab VM
+stages:
+  - build
+  - test
+  - deploy
+
+hello:
+  stage: build
+  script:
+    - echo "running on $(hostname) as $(whoami)"
+    - podman --version
