@@ -75,7 +75,7 @@ Every push to GitLab runs the pipeline (`.gitlab-ci.yml`) on our runner on the C
 2. **build:** builds the container image
 3. **deploy** (only on `main`): starts the new version with `compose.yml`
 
-Secrets are GitLab CI/CD variables, never in the repo. To set up a new VM, use `infra/cloudinit.yaml` and `infra/setup-vm.sh`; details in [docs/DESIGN.md §12](docs/DESIGN.md#12-deployment-lab-5).
+Secrets are GitLab CI/CD variables, never in the repo. To set up a new VM, use `infra/cloudinit.yaml` and `infra/setup-vm.sh`.
 
 ## Project structure
 ```
@@ -91,7 +91,6 @@ Dockerfile          // container image
 compose.yml         // what runs on the VM
 .gitlab-ci.yml      // pipeline
 infra/              // VM setup as code
-docs/               // design, roadmap, evidence
+docs/               // diagrams and evidence screenshots
+report/             // project report (ReportG13.pdf)
 ```
-
-More detail: [docs/DESIGN.md](docs/DESIGN.md) (design and decisions), [docs/ROADMAP.md](docs/ROADMAP.md) (every file and status).
